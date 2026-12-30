@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alliance battle predictor</title>
+<style>
+  :root{
+    --bg:#0b1619; --panel:#111f23; --panel-2:#15292e; --line:#234048;
+    --ink:#e3eef0; --dim:#8fa8ad; --accent:#5fdcd2; --accent-2:#0a6a6e;
+    --warn:#f87171; --ok:#4ade80; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:16px;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+       background:var(--bg);color:var(--ink);max-width:1100px;margin:0 auto}
+  a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+  h1{font-size:20px;margin:8px 0 4px}
+  h2{font-size:15px;margin:20px 0 8px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input,select,button{font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);
+    border-radius:8px;padding:7px 9px;outline:none}
+  input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(95,220,210,.15)}
+  button{cursor:pointer} button:hover{border-color:var(--accent);background:#1a3238}
+  button.primary{background:var(--accent-2);border-color:var(--accent-2);font-weight:600}
+  button.primary:hover{background:#0d858a}
+  .vs{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;margin:12px 0}
+  .side{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);padding:12px}
+  .side h3{margin:0 0 4px;font-size:16px}
+  .side small{color:var(--dim)}
+  .vs .mid{font-weight:700;color:var(--dim)}
+  .verdict{font-size:18px;font-weight:700;text-align:center;margin:14px 0}
+  .verdict .win{color:var(--ok)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;white-space:nowrap}
+  th{color:var(--dim);font-weight:600}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .lead{color:var(--ok);font-weight:600}
+  .sliders{display:grid;gap:10px}
+  .slider-row{display:grid;grid-template-columns:180px 1fr 48px;gap:10px;align-items:center}
+  .slider-row input[type=range]{width:100%;accent-color:var(--accent)}
+  .slider-row .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
+  small{color:var(--dim)}
+  @media(max-width:700px){.vs{grid-template-columns:1fr}.slider-row{grid-template-columns:1fr 1fr 48px}}
+</style>
+</head>
+<body>
+<a href="index.html">← Back to map</a> · <a href="tools.html">TRI tools</a>
+<h1>Alliance battle predictor</h1>
+<small>Compare two alliances on total power, top doctors, roster depth, church level, kills and leadership. Adjust weights to match what matters in this war.</small>
+
+<div class="card" style="margin-top:14px">
+  <div class="row">
+    <input id="key" type="password" placeholder="Alliance password" autocomplete="off">
+    <input id="s1" type="number" min="1" placeholder="Server A" style="width:90px">
+    <input id="t1" placeholder="Tag A" style="width:90px">
+    <span class="mid">vs</span>
+    <input id="s2" type="number" min="1" placeholder="Server B" style="width:90px">
+    <input id="t2" placeholder="Tag B" style="width:90px">
+    <button id="go" class="primary">Compare</button>
+  </div>
+  <small id="status" style="display:block;margin-top:8px">Enter password, two server/tag pairs, and press Compare.</small>
+</div>
+
+<div id="result" style="display:none">
+  <div class="vs">
+    <div class="side" id="sideA"></div>
+    <div class="mid">VS</div>
+    <div class="side" id="sideB"></div>
+  </div>
+  <div class="verdict" id="verdict"></div>
+
+  <h2>Breakdown</h2>
+  <div class="card"><table id="breakdown"></table></div>
+
+  <h2>Weights</h2>
+  <div class="card"><div class="sliders" id="sliders"></div></div>
+
+  <h2>How it works</h2>
+  <div class="card"><small>
+    Each metric gives the stronger side 1 point and the weaker side a fraction of that point
+    (weak ÷ strong). Points are combined using your weights. The side with the higher total wins,
+    and confidence is the winner's share of the total, clamped to 51–85% because numbers alone
+    can't guarantee a war.
+  </small></div>
+</div>
+
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const API = window.WORKER_URL;
+
+const METRICS = [
+  { key: "power",   label: "Total power",  weight: 30, hint: "Sum of all members' power." },
+  { key: "doctors", label: "Top doctors",  weight: 20, hint: "Sum of the top 10 members' power." },
+  { key: "depth",   label: "Roster depth", weight: 10, hint: "Half member count, half median power." },
+  { key: "church",  label: "Church level", weight: 15, hint: "Average sanctuary level." },
+  { key: "kills",   label: "Kills",        weight: 15, hint: "Sum of all members' kills." },
+  { key: "leaders", label: "Leadership",   weight: 5,  hint: "Members at the highest rank." },
+];
+
+async function api(path) {
+  const key = $("key").value.trim();
+  if (!key) throw new Error("Type the alliance password first.");
+  const r = await fetch(API + path, { headers: { "X-Password": key } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Error " + r.status + ": " + (d.error || d.pro_detail || "request failed"));
+  return d;
+}
+
+const num = n => (n == null ? 0 : Number(n) || 0);
+const mil = n => (n / 1e6).toFixed(1) + "M";
+
+function summarise(d) {
+  const members = (d.members || d.alliance?.members || []).map(m => ({
+    power: num(m.power), level: num(m.level ?? m.lv), kills: num(m.kills),
+    rank: m.rank ?? m.class ?? m.rank_level ?? null, name: m.name,
+  }));
+  const known = members.filter(m => m.power > 0);
+  if (known.length < 10) throw new Error("Alliance has fewer than 10 members with known power.");
+  const powers = known.map(m => m.power).sort((a, b) => b - a);
+  const totalPower = powers.reduce((a, b) => a + b, 0);
+  const topDoctors = powers.slice(0, 10).reduce((a, b) => a + b, 0);
+  const sorted = [...powers].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const depth = known.length * median;
+  const levels = known.map(m => m.level).filter(n => n > 0);
+  const church = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
+  const kills = known.reduce((a, m) => a + m.kills, 0);
+  const ranks = members.map(m => m.rank).filter(r => r != null);
+  const maxRank = ranks.length ? Math.max(...ranks.map(Number)) : null;
+  const leaders = maxRank == null ? 0 : ranks.filter(r => Number(r) === maxRank).length;
+  return {
+    name: d.name || d.alliance?.name || "?",
+    tag: d.tag || d.alliance?.tag || "?",
+    members: known.length,
+    metrics: { power: totalPower, doctors: topDoctors, depth, church, kills, leaders },
+  };
+}
+
+let state = { A: null, B: null, weights: {} };
+
+async function compare() {
+  $("status").textContent = "Loading…";
+  try {
+    const s1 = $("s1").value.trim(), t1 = $("t1").value.trim();
+    const s2 = $("s2").value.trim(), t2 = $("t2").value.trim();
+    if (!s1 || !t1 || !s2 || !t2) throw new Error("Fill in server and tag for both sides.");
+    const [d1, d2] = await Promise.all([
+      api("/v1/alliances/" + s1 + "/" + t1),
+      api("/v1/alliances/" + s2 + "/" + t2),
+    ]);
+    const A = summarise(d1), B = summarise(d2);
+    $("sideA").innerHTML = `<h3>[${A.tag}] ${A.name}</h3><small>${A.members} members</small>`;
+    $("sideB").innerHTML = `<h3>[${B.tag}] ${B.name}</h3><small>${B.members} members</small>`;
+    $("result").style.display = "block";
+    state.A = A; state.B = B;
+    renderSliders();
+    $("status").textContent = "Loaded. Adjust weights below.";
+  } catch (e) { $("status").textContent = e.message; }
+}
+
+function renderSliders() {
+  const box = $("sliders"); box.replaceChildren();
+  for (const m of METRICS) {
+    if (state.weights[m.key] == null) state.weights[m.key] = m.weight;
+    const row = document.createElement("div"); row.className = "slider-row";
+    const lab = document.createElement("span"); lab.textContent = m.label; lab.title = m.hint;
+    const inp = document.createElement("input"); inp.type = "range"; inp.min = 0; inp.max = 50;
+    inp.value = state.weights[m.key];
+    const val = document.createElement("span"); val.className = "val"; val.textContent = inp.value + "%";
+    inp.oninput = () => { state.weights[m.key] = Number(inp.value); val.textContent = inp.value + "%"; render(); };
+    row.append(lab, inp, val); box.append(row);
+  }
+  render();
+}
+
+function render() {
+  const A = state.A, B = state.B; if (!A || !B) return;
+  const totalW = METRICS.reduce((s, m) => s + state.weights[m.key], 0) || 1;
+  let scoreA = 0, scoreB = 0;
+  const rows = [];
+  for (const m of METRICS) {
+    const a = A.metrics[m.key], b = B.metrics[m.key], w = state.weights[m.key] / totalW;
+    const strong = Math.max(a, b), weak = Math.min(a, b);
+    const share = strong > 0 ? weak / strong : 0;
+    if (a >= b) { scoreA += w; scoreB += w * share; }
+    else        { scoreB += w; scoreA += w * share; }
+    rows.push(`<tr>
+      <td>${m.label}<br><small>${m.hint}</small></td>
+      <td class="num">${Math.round(w * 100)}%</td>
+      <td class="num ${a > b ? "lead" : ""}">${fmt(m.key, a)}</td>
+      <td class="num ${b > a ? "lead" : ""}">${fmt(m.key, b)}</td>
+    </tr>`);
+  }
+  $("breakdown").innerHTML = `<tr><th>Metric</th><th class="num">Weight</th>
+    <th class="num">[${A.tag}]</th><th class="num">[${B.tag}]</th></tr>` + rows.join("");
+
+  const winner = scoreA >= scoreB ? A : B;
+  const total = scoreA + scoreB || 1;
+  const rawConf = Math.max(scoreA, scoreB) / total * 100;
+  const conf = Math.min(85, Math.max(51, rawConf));
+  $("verdict").innerHTML = `<span class="win">[${winner.tag}] ${winner.name}</span> wins · confidence ${conf.toFixed(0)}%`;
+}
+const fmt = (k, v) => k === "church" ? (v ? v.toFixed(1) : "?")
+  : k === "leaders" ? String(v) : k === "depth" ? (v / 1e6).toFixed(1) + "M" : mil(v);
+
+$("go").onclick = compare;
+$("key").value = localStorage.getItem("key") || "";
+$("key").onchange = () => localStorage.setItem("key", $("key").value.trim());
+</script>
+</body>
+</html>
