@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRI tools</title>
+<style>
+  :root{
+    --bg:#0b1619; --panel:#111f23; --panel-2:#15292e; --line:#234048;
+    --ink:#e3eef0; --dim:#8fa8ad; --accent:#5fdcd2; --accent-2:#0a6a6e;
+    --warn:#f87171; --ok:#4ade80; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;padding:14px;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    background:var(--bg);color:var(--ink);
+  }
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .bar,.nav{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+  .nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}
+  input,select,button{
+    font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);
+    border-radius:8px;padding:7px 9px;outline:none;
+  }
+  input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(95,220,210,.15)}
+  button{cursor:pointer;transition:background .15s,border-color .15s}
+  button:hover:not(:disabled){border-color:var(--accent);background:#1a3238}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .nav button{background:transparent;border:1px solid transparent;padding:7px 12px;font-weight:600}
+  .nav button.on{background:var(--accent-2);border-color:var(--accent-2)}
+  .scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:7px 9px;text-align:left;white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  th{cursor:pointer;color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--panel)}
+  th:hover{color:var(--ink)}
+  tbody tr:hover{background:#16292e}
+  .bad{color:var(--warn)} .ok{color:var(--ok)}
+  small{color:var(--dim)}
+  section{display:none;margin-top:12px}
+  section.on{display:block}
+  #status{display:inline-block;margin-left:6px}
+</style>
+</head>
+<body>
+<a href="index.html">← Back to map</a>
+<div class="bar">
+  <input id="pw" type="password" placeholder="Alliance password">
+  <button id="load" class="primary">Load TRI</button>
+  <button id="refresh">Refresh squads</button>
+  <small id="status">Enter the password and press Load TRI.</small>
+</div>
+<nav class="nav">
+  <button data-t="roster" class="on">Roster</button>
+  <button data-t="siege">Siege</button>
+  <button data-t="elixir">Elixir</button>
+  <button data-t="kvk">KvK (owner)</button>
+</nav>
+
+<section id="roster" class="on"><div class="scroll" id="rosterT"></div></section>
+
+<section id="siege">
+  <div class="bar">
+    Level <select id="level"></select>
+    Need <input id="need" type="number" value="100" style="width:70px"> % of enemy Might
+  </div>
+  <small>Compares each member's best squad with the enemy Might. A rough rule, not a game formula.</small>
+  <div class="scroll" id="siegeT" style="margin-top:10px"></div>
+</section>
+
+<section id="elixir">
+  <div class="bar"><button id="draft">Draft teams</button><button id="copy">Copy teams</button></div>
+  <small>Set who can play (Either, A, B or Out), then press Draft. Change anyone's team afterwards.</small>
+  <div class="scroll" id="elixirT" style="margin-top:10px"></div>
+</section>
+
+<section id="kvk">
+  <div class="bar">
+    <input id="opw" type="password" placeholder="Owner password">
+    From <input id="from" type="date"> to <input id="to" type="date">
+    <button id="hist">Show</button>
+  </div>
+  <small>Times are UK time. Might and kills change is between the first and last record in range.</small>
+  <div class="scroll" id="kvkT" style="margin-top:10px"></div>
+  <div class="scroll" id="trail" style="margin-top:10px"></div>
+</section>
+
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const SIEGE = [2.4,3.3,4.2,6.1,8,11.5,14,17.4,20.2,24.5];
+let members = [], teams = {};
+const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
+let squads = store("squads") || {}, avail = store("avail") || {};
+const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
+const status = t => $("status").textContent = t;
+const when = s => s ? new Date((s > 1e12 ? s : s * 1000)).toLocaleString("en-GB", {timeZone:"Europe/London", day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit"}) : "?";
+
+async function get(path, pw, asText) {
+  const r = await fetch(window.WORKER_URL + path, { headers: { "X-Password": pw } });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error("Error " + r.status + ": " + (d.error || "request failed")); }
+  return asText ? r.text() : r.json();
+}
+
+function table(target, heads, rows) {
+  const t = document.createElement("table"), h = t.insertRow();
+  heads.forEach((x, i) => {
+    const th = document.createElement("th"); th.textContent = x; h.append(th);
+    let dir = 1;
+    th.onclick = () => {
+      const val = tr => { const c = tr.cells[i], v = c.dataset.v ?? c.textContent; return v !== "" && !isNaN(v) ? Number(v) : v; };
+      [...t.rows].slice(1).sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * dir).forEach(r => t.tBodies[0].append(r));
+      dir = -dir;
+    };
+  });
+  for (const row of rows) {
+    const tr = t.insertRow();
+    for (const cell of row) {
+      const td = tr.insertCell();
+      if (cell && typeof cell === "object") {
+        if (cell.el) td.append(cell.el); else td.textContent = cell.t;
+        if (cell.v !== undefined) td.dataset.v = cell.v;
+        if (cell.c) td.className = cell.c;
+      } else td.textContent = cell ?? "?";
+    }
+  }
+  $(target).replaceChildren(t);
+}
+const num = n => ({ t: mil(n), v: n || 0 });
+
+function info(id) {
+  const s = squads[id]?.list || [];
+  const powers = s.map(q => Number(q.power) || 0).sort((a, b) => b - a);
+  const tiers = [];
+  for (const q of s) {
+    for (const h of q.heroes || []) tiers.push(parseInt(String(h.tier).replace(/\D/g, ""), 10));
+    const t = q.troops || {};
+    if (Array.isArray(t)) t.forEach(x => tiers.push(parseInt(String(x.tier).replace(/\D/g, ""), 10)));
+    else Object.keys(t).forEach(k => tiers.push(parseInt(k.replace(/\D/g, ""), 10)));
+  }
+  const good = tiers.filter(Number.isFinite);
+  return { powers, best: powers[0] || 0, tier: good.length ? Math.max(...good) : null,
+           seen: Math.max(0, ...s.map(q => Number(q.seen_at) || 0)) };
+}
+
+async function load() {
+  status("Loading roster…");
+  try {
+    const d = await get("/v1/alliances/325/TRI", $("pw").value);
+    members = (d.members || d.alliance?.members || []).map(m => ({ ...m, uid: String(m.uid) }));
+    localStorage.setItem("key", $("pw").value);
+    status(members.length + " members loaded. Press Refresh squads to update squads.");
+    render();
+  } catch (e) { status(e.message); }
+}
+
+async function refresh() {
+  if (!members.length) return status("Load TRI first.");
+  $("refresh").disabled = true;
+  let done = 0, failed = 0; const queue = [...members];
+  async function worker() {
+    for (let m; (m = queue.shift()); ) {
+      try {
+        const d = await get("/v1/players/" + m.uid + "?fresh=1", $("pw").value);
+        const p = d.player || d;
+        if (p.squads?.length) squads[m.uid] = { list: p.squads };
+      } catch (e) { failed++; }
+      status("Squads: " + (++done) + " of " + members.length + (failed ? ", " + failed + " failed" : ""));
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  store("squads", squads); $("refresh").disabled = false; render();
+}
+
+function render() {
+  table("rosterT", ["Name","Level","Might","Best squad","Top troop tier","Shield","Coords","Squad seen"],
+    members.map(m => { const i = info(m.uid); return [
+      m.name, m.level ?? m.lv, num(m.power), i.best ? num(i.best) : "?", i.tier,
+      m.shielding == null ? "?" : Number(m.shielding) ? "Yes" : "No",
+      m.x + "," + m.y, { t: when(i.seen), v: i.seen }]; }));
+  siege(); elixir();
+}
+
+function siege() {
+  const enemy = SIEGE[$("level").value - 1] * 1e6, line = enemy * (Number($("need").value) || 100) / 100;
+  const list = members.map(m => ({ m, ...info(m.uid) }));
+  const spare = [];
+  for (const p of [...list].sort((a, b) => b.best - a.best))
+    if (p.best >= line) p.powers.slice(1, 3).forEach(v => { if (v >= line) spare.push({ name: p.m.name, v }); });
+  const rows = list.sort((a, b) => a.best - b.best).map(p => {
+    if (!p.best) return [p.m.name, num(p.m.power), "?", { t: "No squad data", v: 1 }, ""];
+    if (p.best >= line) return [p.m.name, num(p.m.power), num(p.best), { t: "OK", c: "ok", v: 2 }, ""];
+    const h = spare.shift();
+    return [p.m.name, num(p.m.power), num(p.best), { t: "Needs help", c: "bad", v: 0 },
+            h ? h.name + " (" + mil(h.v) + ")" : "None spare"];
+  });
+  table("siegeT", ["Name","Might","Best squad","Status","Suggested helper"], rows);
+}
+
+function pick(options, value, onchange) {
+  const s = document.createElement("select");
+  for (const o of options) s.add(new Option(o, o));
+  s.value = value; s.onchange = () => onchange(s.value);
+  return { el: s, v: value };
+}
+
+function elixir() {
+  const rows = [...members].sort((a, b) => info(b.uid).best - info(a.uid).best).map(m => [
+    m.name, info(m.uid).best ? num(info(m.uid).best) : "?",
+    pick(["Either","A","B","Out"], avail[m.uid] || "Either", v => { avail[m.uid] = v; store("avail", avail); }),
+    pick(["-","A","B"], teams[m.uid]?.team || "-", v => { teams[m.uid] = { team: v, role: teams[m.uid]?.role || "Main" }; }),
+    pick(["-","Main","Sub","Portal defence","Camps"], teams[m.uid]?.role || "-",
+      v => { teams[m.uid] = { team: teams[m.uid]?.team || "-", role: v }; })
+  ]);
+  table("elixirT", ["Name","Best squad","Can play","Team","Role"], rows);
+}
+
+function draft() {
+  teams = {};
+  const t = { A: { list: [], power: 0 }, B: { list: [], power: 0 } };
+  const order = members.filter(m => avail[m.uid] !== "Out").sort((a, b) =>
+    info(b.uid).best - info(a.uid).best || (b.power || 0) - (a.power || 0));
+  const fixed = order.filter(m => avail[m.uid] === "A" || avail[m.uid] === "B");
+  for (const m of [...fixed, ...order.filter(m => !fixed.includes(m))]) {
+    let k = avail[m.uid] === "A" || avail[m.uid] === "B" ? avail[m.uid] : null;
+    if (!k) {
+      const open = ["A","B"].filter(x => t[x].list.length < 30);
+      k = open.sort((x, y) => t[x].list.length >= 20 ? 1 : t[y].list.length >= 20 ? -1 : t[x].power - t[y].power)[0];
+    }
+    if (!k || t[k].list.length >= 30) continue;
+    t[k].list.push(m); t[k].power += info(m.uid).best;
+  }
+  for (const k of ["A","B"]) {
+    t[k].list.sort((a, b) => info(b.uid).best - info(a.uid).best);
+    t[k].list.forEach((m, i) => {
+      const mains = Math.min(20, t[k].list.length);
+      teams[m.uid] = { team: k, role: i >= 20 ? "Sub" : i === 0 ? "Portal defence" : i >= mains - 4 ? "Camps" : "Main" };
+    });
+  }
+  elixir();
+  status("Team A best squads: " + mil(t.A.power) + ". Team B: " + mil(t.B.power) + ".");
+}
+
+function copyTeams() {
+  const text = ["A","B"].map(k => "Team " + k + "\n" + members.filter(m => teams[m.uid]?.team === k)
+    .map(m => "- " + m.name + " (" + teams[m.uid].role + ")").join("\n")).join("\n\n");
+  navigator.clipboard.writeText(text); status("Teams copied.");
+}
+
+async function history() {
+  const pw = $("opw").value, from = new Date($("from").value), to = new Date($("to").value);
+  if (isNaN(from) || isNaN(to) || to < from || to - from > 14 * 864e5)
+    return status("Pick a date range of up to 2 weeks.");
+  status("Loading records…");
+  try {
+    const seen = new Map();
+    for (let d = from; d <= to; d = new Date(+d + 864e5)) {
+      const text = await get("/history?day=" + d.toISOString().slice(0, 10), pw, true);
+      for (const line of text.split("\n").filter(Boolean)) {
+        const [t, server, id, name, x, y, power, kills] = JSON.parse(line);
+        seen.set(id + " " + t + " " + server, { t, server, id, name, x, y, power, kills });
+      }
+    }
+    const by = {};
+    for (const r of [...seen.values()].sort((a, b) => a.t - b.t)) (by[r.id] ||= []).push(r);
+    const rows = Object.values(by).map(list => {
+      const a = list[0], z = list[list.length - 1], dp = z.power - a.power, dk = z.kills - a.kills;
+      const b = document.createElement("button"); b.textContent = z.name;
+      b.onclick = () => table("trail", ["Time (" + z.name + ")","Server","Coords","Might","Kills"],
+        list.map(r => [{ t: when(r.t), v: r.t }, r.server, r.x + "," + r.y, num(r.power), r.kills]));
+      return [{ el: b, v: z.name },
+              { t: (dp > 0 ? "+" : "") + mil(dp), v: dp, c: dp < 0 ? "bad" : "" },
+              { t: (dk > 0 ? "+" : "") + dk, v: dk, c: dk > 0 ? "ok" : "" },
+              z.server + " " + z.x + "," + z.y, list.length];
+    });
+    table("kvkT", ["Name (tap for trail)","Might change","Kills change","Last seen at","Records"], rows);
+    status(rows.length + " members recorded.");
+  } catch (e) { status(e.message); }
+}
+
+SIEGE.forEach((v, i) => $("level").add(new Option((i + 1) + " (" + v + "M)", i + 1)));
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); $(b.dataset.t).classList.add("on");
+});
+$("pw").value = localStorage.getItem("key") || "";
+$("load").onclick = load;
+$("refresh").onclick = refresh;
+$("level").onchange = siege;
+$("need").oninput = siege;
+$("draft").onclick = draft;
+$("copy").onclick = copyTeams;
+$("hist").onclick = history;
+$("from").valueAsDate = new Date(Date.now() - 2 * 864e5);
+$("to").valueAsDate = new Date();
+</script>
+</body>
+</html>
