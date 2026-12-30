@@ -49,7 +49,7 @@
   button.primary{background:var(--accent-2);border-color:var(--accent-2);font-weight:600}
   button.primary:hover:not(:disabled){background:#0d858a}
 
-  /* ── Flex rows: THIS is the fix ──────────────────────── */
+  /* ── Flex rows ───────────────────────────────────────── */
   .row{display:flex;gap:8px;align-items:center}
   .row > *{min-width:0}
   .row > input, .row > select{flex:1 1 auto;width:auto}
@@ -128,12 +128,12 @@
     <a href="tools.html">← TRI tools: roster, siege, elixir, KvK</a>
     <div class="row">
       <input id="key" type="password" placeholder="Alliance password" autocomplete="off">
-      <button id="forget" style="flex:0 0 auto">Forget</button>
+      <button id="forget">Forget</button>
     </div>
     <div class="row">
       <input id="server" type="number" min="1" placeholder="Server number">
-      <button id="load" class="primary" style="flex:0 0 auto">Load</button>
-      <button id="scan" style="flex:0 0 auto">New scan</button>
+      <button id="load" class="primary">Load</button>
+      <button id="scan">New scan</button>
     </div>
     <small id="status">Type a server number and press Load.</small>
   </div>
@@ -385,10 +385,6 @@ function toMap(e) {
   const { r, s, ox, oy } = frame();
   return { u: (e.clientX - r.left - ox) / s, v: (e.clientY - r.top - oy) / s, s };
 }
-function mapToClient(mx, my) {
-  const { r, s, ox, oy } = frame();
-  return { x: r.left + ox + (mx * view.k + view.x) * s, y: r.top + oy + (my * view.k + view.y) * s };
-}
 
 cv.addEventListener("wheel", e => {
   e.preventDefault();
@@ -453,7 +449,14 @@ cv.onpointercancel = e => {
 cv.onpointerleave = () => { hover = null; $("tip").style.display = "none"; draw(); };
 
 function updateHover(e) {
-  const { u, v, s } = toMap(e);
+  const tip = $("tip");
+  if (view.k < 2.5) {
+    if (hover) { hover = null; draw(); }
+    tip.style.display = "none";
+    return;
+  }
+  const { r, s } = frame();
+  const { u, v } = toMap(e);
   const x = (u - view.x) / view.k, y = (v - view.y) / view.k;
   const dist = 12 / (s * view.k);
   let best = null, bd = dist;
@@ -462,20 +465,34 @@ function updateHover(e) {
     if (n < bd) { best = c; bd = n; }
   }
   if (best !== hover) {
-    hover = best; draw();
-    if (best) {
-      const [mx, my] = pos(best);
-      const p = mapToClient(mx, my);
-      const tip = $("tip");
-      tip.textContent = (best.alliance_tag ? "[" + best.alliance_tag + "] " : "") + best.name +
-        " · " + best.x + "," + best.y;
-      tip.style.display = "block";
-      tip.style.left = (p.x + 12) + "px";
-      tip.style.top = (p.y - 28) + "px";
-    } else {
-      $("tip").style.display = "none";
-    }
+    hover = best;
+    draw();
   }
+  if (!best) {
+    tip.style.display = "none";
+    return;
+  }
+  tip.textContent = (best.alliance_tag ? "[" + best.alliance_tag + "] " : "") + best.name +
+    " · " + best.x + "," + best.y;
+  tip.style.display = "block";
+
+  const wrap = $("wrap").getBoundingClientRect();
+  const cx = e.clientX - wrap.left;
+  const cy = e.clientY - wrap.top;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  const pad = 8;
+
+  let left = cx + 14;
+  let top = cy - th - 10;
+
+  if (left + tw + pad > wrap.width) left = cx - tw - 14;
+  if (top < pad) top = cy + 18;
+
+  left = Math.max(pad, Math.min(left, wrap.width - tw - pad));
+  top = Math.max(pad, Math.min(top, wrap.height - th - pad));
+
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
 }
 
 $("rotate").onclick = () => {
