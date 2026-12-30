@@ -16,14 +16,16 @@
     margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
     background:var(--bg);color:var(--ink);display:flex;overflow:hidden;
   }
+
+  /* ── Sidebar ─────────────────────────────────────────── */
   #side{
     width:380px;flex:0 0 380px;display:flex;flex-direction:column;
     background:var(--panel);border-right:1px solid var(--line);
     min-height:0;overflow:hidden;
   }
   #side .head{
-    padding:14px 14px 10px;border-bottom:1px solid var(--line);
-    display:flex;flex-direction:column;gap:10px;
+    padding:14px 14px 12px;border-bottom:1px solid var(--line);
+    display:flex;flex-direction:column;gap:12px;
   }
   #side .head a{color:var(--accent);text-decoration:none;font-weight:600}
   #side .head a:hover{text-decoration:underline}
@@ -33,6 +35,8 @@
   }
   #side .body::-webkit-scrollbar{width:10px}
   #side .body::-webkit-scrollbar-thumb{background:#1e3a41;border-radius:10px}
+
+  /* ── Form controls ───────────────────────────────────── */
   input,select,button{
     font:inherit;color:inherit;width:100%;
     background:var(--panel-2);border:1px solid var(--line);
@@ -44,15 +48,24 @@
   button:disabled{opacity:.45;cursor:not-allowed}
   button.primary{background:var(--accent-2);border-color:var(--accent-2);font-weight:600}
   button.primary:hover:not(:disabled){background:#0d858a}
-  .row{display:flex;gap:8px}
+
+  /* ── Flex rows: THIS is the fix ──────────────────────── */
+  .row{display:flex;gap:8px;align-items:center}
   .row > *{min-width:0}
+  .row > input, .row > select{flex:1 1 auto;width:auto}
+  .row > button{flex:0 0 auto;width:auto;padding:7px 14px;white-space:nowrap}
+
   label{display:flex;align-items:center;gap:8px;color:var(--dim);cursor:pointer;user-select:none}
   label input[type=checkbox]{width:auto;accent-color:var(--accent)}
   small{color:var(--dim);line-height:1.35}
+
+  /* ── Info card ───────────────────────────────────────── */
   #info{
     background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);
     padding:10px 12px;white-space:pre-line;font-size:13px;line-height:1.5;
   }
+
+  /* ── Player list ─────────────────────────────────────── */
   #list{
     max-height:38vh;overflow:auto;border:1px solid var(--line);
     border-radius:var(--radius);background:var(--panel-2);
@@ -65,9 +78,13 @@
   .hit:hover{background:#1d383f}
   .hit .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hit .meta{color:var(--dim);flex:0 0 auto;font-variant-numeric:tabular-nums}
+
+  /* ── Map wrap ────────────────────────────────────────── */
   #wrap{flex:1;position:relative;min-width:0;background:radial-gradient(ellipse at center,#12262b 0%,var(--bg) 70%)}
   canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
   canvas.grabbing{cursor:grabbing}
+
+  /* ── HUD overlays ────────────────────────────────────── */
   .hud{position:absolute;pointer-events:none;z-index:2;font-size:12px;color:var(--dim);user-select:none}
   #hud-top{top:12px;left:14px;right:14px;display:flex;justify-content:space-between;gap:12px}
   #hud-top .chip{
@@ -87,12 +104,16 @@
   #legend h4{margin:0 0 6px;font-size:12px;color:var(--ink);font-weight:600}
   #legend .lg{display:flex;align-items:center;gap:7px;padding:2px 0}
   #legend .sw{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+
+  /* ── Tooltip ─────────────────────────────────────────── */
   #tip{
     position:absolute;z-index:3;pointer-events:none;display:none;
     background:rgba(11,22,25,.95);border:1px solid var(--accent);border-radius:8px;
     padding:6px 9px;font-size:12px;white-space:nowrap;
     box-shadow:0 6px 20px rgba(0,0,0,.5);
   }
+
+  /* ── Mobile ──────────────────────────────────────────── */
   @media(max-width:760px){
     body{flex-direction:column}
     #side{width:100%;flex:0 0 auto;height:52vh;border-right:0;border-bottom:1px solid var(--line)}
