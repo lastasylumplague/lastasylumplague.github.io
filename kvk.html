@@ -142,7 +142,7 @@
     <label>Overflow min Y <input id="ominy" type="number" value="524"></label>
     <label>Overflow max Y <input id="omaxy" type="number" value="539"></label>
   </div>
-  <small style="display:block;margin-top:6px">The 32 ring spots are the closest possible sanctuaries to the castle/turrets. Your block extends outward from the ring on the same 3-tile grid; spots only ever come from inside your block.</small>
+  <small style="display:block;margin-top:6px">Spots are generated on a 3-tile sanctuary grid inside your TRI block and overflow block, aligned to the block edge nearest the selected turret.</small>
 </div>
 
 <div id="attendanceHost" class="card hidden" style="margin-top:12px">
@@ -224,13 +224,6 @@ squads = store("squads") || {};
 attendance = store("kvkAttendance") || {};
 zone = Object.assign(zone, store("kvkZone") || {});
 attCollapsed = store("kvkAttCollapsed") === true;
-
-const RING_SPOTS = [
-  [491,512],[494,512],[497,512],[500,512],[503,512],[506,512],[509,512],[512,512],
-  [512,509],[512,506],[512,503],[512,500],[512,497],[512,494],[512,491],
-  [512,488],[509,488],[506,488],[503,488],[500,488],[497,488],[494,488],[491,488],[488,488],
-  [488,491],[488,494],[488,497],[488,500],[488,503],[488,506],[488,509],[488,512]
-];
 
 const TURRETS = {
   W: { name: "West", x: 493, y: 502 },
@@ -388,14 +381,11 @@ function renderAttendanceTable() {
   updateAttSummary();
 }
 
-// Generate all valid 3x3 sanctuary centres inside the block on a 3-tile grid,
-// aligned to the block edge nearest the target turret so the ring spots line up naturally.
 function buildPool(minX, maxX, minY, maxY, anchorX, anchorY) {
   const loX = Math.min(minX, maxX), hiX = Math.max(minX, maxX);
   const loY = Math.min(minY, maxY), hiY = Math.max(minY, maxY);
   const step = 3;
 
-  // Align grid so a row/column sits on the block edge nearest the anchor
   const startX = anchorX <= loX ? loX : (anchorX >= hiX ? hiX : Math.round((anchorX - loX) / step) * step + loX);
   const startY = anchorY <= loY ? loY : (anchorY >= hiY ? hiY : Math.round((anchorY - loY) / step) * step + loY);
 
