@@ -369,6 +369,43 @@ function draw() {
     g.fillRect(mx - size / 2, my - size / 2, size, size);
   }
 
+  /* ── Alliance tags over clusters ─────────────────────── */
+  if (!$("alliance").value) {
+    const groups = new Map();
+    for (const c of shown) {
+      if (!c.alliance_tag) continue;
+      let grp = groups.get(c.alliance_tag);
+      if (!grp) { grp = { tag: c.alliance_tag, sx: 0, sy: 0, n: 0, sample: c, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }; groups.set(c.alliance_tag, grp); }
+      const [mx, my] = pos(c);
+      grp.sx += mx; grp.sy += my; grp.n++;
+      if (mx < grp.minX) grp.minX = mx;
+      if (my < grp.minY) grp.minY = my;
+      if (mx > grp.maxX) grp.maxX = mx;
+      if (my > grp.maxY) grp.maxY = my;
+    }
+
+    const fontSize = Math.min(18, Math.max(8, 11 / Math.sqrt(view.k)));
+    g.font = "700 " + fontSize + "px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+
+    for (const grp of groups.values()) {
+      if (grp.n < 3) continue;
+      const cx = grp.sx / grp.n;
+      const cy = grp.sy / grp.n;
+      // Skip labels that are way off-screen
+      if (cx < view.x - 80 || cx > view.x + 1000 / view.k + 80 || cy < view.y - 80 || cy > view.y + 1000 / view.k + 80) continue;
+
+      const label = "[" + grp.tag + "]";
+      g.lineWidth = 3 / view.k;
+      g.strokeStyle = "rgba(0,0,0,0.85)";
+      g.strokeText(label, cx, cy);
+      g.fillStyle = colour(grp.sample);
+      g.fillText(label, cx, cy);
+    }
+  }
+
   if (picked) {
     g.strokeStyle = "#fff"; g.lineWidth = 2 / view.k;
     g.beginPath(); g.arc(...pos(picked), 12 / view.k, 0, Math.PI * 2); g.stroke();
