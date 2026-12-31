@@ -48,16 +48,32 @@
   }
   .note.warn{border-left-color:var(--warn)}
   .note.yellow{border-left-color:#eab308}
+
+  /* ── Roster card list ─────────────────────────────────── */
+  .roster-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+  .roster-list{display:flex;flex-direction:column;gap:10px}
+  .mcard{
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:10px 12px;
+  }
+  .mcard-head{
+    display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;
+    font-size:13px;
+  }
+  .mcard-name{font-weight:700;font-size:15px;color:var(--ink)}
+  .mcard-meta{color:var(--dim);font-size:12px}
+  .mcard-meta b{color:var(--ink);font-weight:600}
+  .squads{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin-top:8px}
   .squad-box{
     background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
-    padding:8px 10px;margin:4px 0;text-align:left;white-space:normal;min-width:240px;
-    font-size:12px;
+    padding:8px 10px;font-size:12px;line-height:1.4;
   }
-  .squad-box b{color:var(--accent)}
-  .squad-meta{color:var(--dim);font-size:11px;margin-top:2px}
-  .hero-list{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px}
-  .hero-list li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:1px 7px;font-size:11px}
+  .squad-box .sq-head{display:flex;justify-content:space-between;gap:8px;font-weight:700;color:var(--accent)}
+  .squad-box .sq-pow{color:var(--ink);font-variant-numeric:tabular-nums}
+  .hero-list{margin:5px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px}
+  .hero-list li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:1px 7px;font-size:11px;color:var(--ink)}
   .troop-line{color:var(--dim);font-size:11px;margin-top:4px}
+  .mcard-empty{color:var(--dim);font-size:12px;margin-top:6px;font-style:italic}
 </style>
 </head>
 <body>
@@ -75,7 +91,16 @@
   <button data-t="kvk">KvK (owner)</button>
 </nav>
 
-<section id="roster" class="on"><div class="scroll" id="rosterT"></div></section>
+<section id="roster" class="on">
+  <div class="roster-bar">
+    <input id="rsearch" placeholder="Filter by name…" style="max-width:220px">
+    <label style="display:inline-flex;align-items:center;gap:6px;color:var(--dim);font-size:13px">
+      <input id="rsort" type="checkbox" style="width:auto"> Sort by best squad Might
+    </label>
+    <small id="rcount"></small>
+  </div>
+  <div class="roster-list" id="rosterList"></div>
+</section>
 
 <section id="siege">
   <div class="bar">
@@ -171,33 +196,6 @@ function table(target, heads, rows) {
 }
 const num = n => ({ t: mil(n), v: n || 0 });
 
-function squadSummary(q) {
-  if (!q) return "";
-  const heroes = (q.heroes || []).map(h => `${escapeHtml(h.name || "?")} ★${h.tier ?? "?"}`).join(" · ");
-  const troopsObj = q.troops || {};
-  let troopStr = "";
-  if (Array.isArray(troopsObj)) {
-    troopStr = troopsObj.map(x => `T${x.tier ?? "?"}: ${Number(x.count || 0).toLocaleString()}`).join(" · ");
-  } else {
-    troopStr = Object.entries(troopsObj).map(([k, v]) => `${k}: ${Number(v).toLocaleString()}`).join(" · ");
-  }
-  const load = q.soldier_load ? ` · Load ${Number(q.soldier_load).toLocaleString()}` : "";
-  const seen = q.seen_at ? ` · seen ${when(q.seen_at)}` : "";
-  return `<div class="squad-box">
-    <b>Squad ${q.squad ?? "?"}</b> — ${mil(q.power)}${load}${seen}
-    ${heroes ? `<ul class="hero-list">${(q.heroes || []).map(h => `<li>${escapeHtml(h.name || "?")} ★${h.tier ?? "?"}</li>`).join("")}</ul>` : ""}
-    ${troopStr ? `<div class="troop-line">Troops: ${troopStr}</div>` : ""}
-  </div>`;
-}
-
-function allSquadsCell(id) {
-  const list = squads[id]?.list || [];
-  if (!list.length) return "?";
-  const div = document.createElement("div");
-  div.innerHTML = list.map(q => squadSummary(q)).join("");
-  return { el: div, v: info(id).best };
-}
-
 function info(id) {
   const s = squads[id]?.list || [];
   const powers = s.map(q => Number(q.power) || 0).sort((a, b) => b - a);
@@ -214,6 +212,54 @@ function info(id) {
            seen: Math.max(0, ...s.map(q => Number(q.seen_at) || 0)) };
 }
 
+function renderSquadBox(q) {
+  const heroes = (q.heroes || []).map(h => `<li>${escapeHtml(h.name || "?")} ★${h.tier ?? "?"}</li>`).join("");
+  let troopStr = "";
+  const tr = q.troops || {};
+  if (Array.isArray(tr)) {
+    troopStr = tr.map(x => `T${x.tier ?? "?"}: ${Number(x.count || 0).toLocaleString()}`).join(" · ");
+  } else {
+    troopStr = Object.entries(tr).map(([k, v]) => `${k}: ${Number(v).toLocaleString()}`).join(" · ");
+  }
+  return `<div class="squad-box">
+    <div class="sq-head"><span>Squad ${q.squad ?? "?"}</span><span class="sq-pow">${mil(q.power)}</span></div>
+    ${heroes ? `<ul class="hero-list">${heroes}</ul>` : ""}
+    ${troopStr ? `<div class="troop-line">Troops: ${troopStr}</div>` : ""}
+    ${q.seen_at ? `<div class="troop-line">Last found ${when(q.seen_at)}</div>` : ""}
+  </div>`;
+}
+
+function renderRoster() {
+  const q = ($("rsearch").value || "").trim().toLowerCase();
+  const sortByPower = $("rsort").checked;
+  let list = members.filter(m => !q || String(m.name).toLowerCase().includes(q));
+  if (sortByPower) list = [...list].sort((a, b) => info(b.uid).best - info(a.uid).best);
+  else list = [...list].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+  $("rcount").textContent = list.length + " shown";
+
+  $("rosterList").replaceChildren(...list.map(m => {
+    const i = info(m.uid);
+    const el = document.createElement("div"); el.className = "mcard";
+    const sqList = squads[m.uid]?.list || [];
+    el.innerHTML = `
+      <div class="mcard-head">
+        <span class="mcard-name">${escapeHtml(m.name)}</span>
+        <span class="mcard-meta">Lv <b>${m.level}</b></span>
+        <span class="mcard-meta">Might <b>${mil(m.power)}</b></span>
+        <span class="mcard-meta">Best squad <b>${i.best ? mil(i.best) : "?"}</b></span>
+        <span class="mcard-meta">Top tier <b>${i.tier ? "T" + i.tier : "?"}</b></span>
+        <span class="mcard-meta">Shield <b>${m.shielding == null ? "?" : Number(m.shielding) ? "Yes" : "No"}</b></span>
+        <span class="mcard-meta">Coords <b>${m.x},${m.y}</b></span>
+      </div>
+      ${sqList.length
+        ? `<div class="squads">${sqList.map(renderSquadBox).join("")}</div>`
+        : `<div class="mcard-empty">No squad data yet — press Refresh squads.</div>`}
+    `;
+    return el;
+  }));
+}
+
 async function load() {
   status("Loading roster…");
   try {
@@ -227,7 +273,7 @@ async function load() {
     }));
     localStorage.setItem("key", $("pw").value);
     status(members.length + " members loaded. Press Refresh squads to update squads.");
-    render();
+    renderRoster(); siege(); elixir();
   } catch (e) { status(e.message); }
 }
 
@@ -246,22 +292,8 @@ async function refresh() {
     }
   }
   await Promise.all([worker(), worker(), worker()]);
-  store("squads", squads); $("refresh").disabled = false; render();
-}
-
-function render() {
-  table("rosterT", ["Name","Level","Might","Best squad","Top tier","Shield","Coords","All squads"],
-    members.map(m => {
-      const i = info(m.uid);
-      return [
-        m.name, m.level, num(m.power),
-        i.best ? num(i.best) : "?", i.tier,
-        m.shielding == null ? "?" : Number(m.shielding) ? "Yes" : "No",
-        m.x + "," + m.y,
-        allSquadsCell(m.uid)
-      ];
-    }));
-  siege(); elixir();
+  store("squads", squads); $("refresh").disabled = false;
+  renderRoster(); siege(); elixir();
 }
 
 function siege() {
@@ -288,18 +320,15 @@ function siege() {
     const canOne = s1 >= line;
     const canTwo = (s1 >= line && s2 >= line) || (s1 + s2 >= line * 2 && Math.max(s1, s2) >= line);
 
-    let statusCell;
-    let note = "";
+    let statusCell, note = "";
     if (!s1) statusCell = { t: "No squad data", v: 1 };
     else if (!canOne) statusCell = { t: "Needs help", c: "bad", v: 0 };
     else if (!canTwo) { statusCell = { t: "1 squad only", c: "warn", v: 1 }; note = "Needs 2nd squad for waves 17–20"; }
     else statusCell = { t: "Ready (2 squads)", c: "ok", v: 2 };
 
-    return [
-      p.m.name, p.m.level, num(p.m.power),
+    return [p.m.name, p.m.level, num(p.m.power),
       s1 ? num(s1) : "?", s2 ? num(s2) : "?",
-      statusCell, note
-    ];
+      statusCell, note];
   });
 
   table("siegeT", ["Name","Sanctuary","Might","Squad 1","Squad 2","Status","Note"], rows);
@@ -399,6 +428,8 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 $("pw").value = localStorage.getItem("key") || "";
 $("load").onclick = load;
 $("refresh").onclick = refresh;
+$("rsearch").oninput = renderRoster;
+$("rsort").onchange = renderRoster;
 $("level").onchange = siege;
 $("need").oninput = siege;
 $("draft").onclick = draft;
