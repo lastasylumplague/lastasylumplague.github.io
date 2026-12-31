@@ -33,7 +33,7 @@
   .nav button.on{background:var(--accent-2);border-color:var(--accent-2)}
   .scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
   table{border-collapse:collapse;width:100%;font-size:13px}
-  td,th{border-bottom:1px solid var(--line);padding:7px 9px;text-align:center;white-space:nowrap}
+  td,th{border-bottom:1px solid var(--line);padding:7px 9px;text-align:center;white-space:nowrap;vertical-align:top}
   th{cursor:pointer;color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--panel)}
   th:hover{color:var(--ink)}
   tbody tr:hover{background:#16292e}
@@ -48,6 +48,16 @@
   }
   .note.warn{border-left-color:var(--warn)}
   .note.yellow{border-left-color:#eab308}
+  .squad-box{
+    background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
+    padding:8px 10px;margin:4px 0;text-align:left;white-space:normal;min-width:240px;
+    font-size:12px;
+  }
+  .squad-box b{color:var(--accent)}
+  .squad-meta{color:var(--dim);font-size:11px;margin-top:2px}
+  .hero-list{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px}
+  .hero-list li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:1px 7px;font-size:11px}
+  .troop-line{color:var(--dim);font-size:11px;margin-top:4px}
 </style>
 </head>
 <body>
@@ -69,12 +79,15 @@
 
 <section id="siege">
   <div class="bar">
-    Level <select id="level"></select>
+    Difficulty <select id="level"></select>
     Need <input id="need" type="number" value="100" style="width:70px"> % of enemy Might
   </div>
   <div id="siegeMeta" class="note"></div>
   <div id="siegeMutation" class="note yellow" hidden></div>
-  <small>Player must have Sanctuary level ≥ the required Territory level AND best squad ≥ Need% of Enemy Might.</small>
+  <div id="siegeWaveNote" class="note warn">
+    Final waves 17–20 hit twice at maximum enemy Might. A player needs <b>Squad 1 + Squad 2 ≥ 2× line</b> (or two squads each ≥ line) to survive those waves.
+  </div>
+  <small>Sanctuary level must be ≥ required Territory level. Best squad must reach the line; final waves need both Squad 1 and Squad 2.</small>
   <div class="scroll" id="siegeT" style="margin-top:10px"></div>
 </section>
 
@@ -99,7 +112,6 @@
 <script>
 const $ = id => document.getElementById(id);
 
-// Difficulty table: [Territory level required, Enemy Might]
 const DIFFICULTY = [
   null,
   { lv: 13, might: 2.4e6 },
@@ -125,6 +137,7 @@ let squads = store("squads") || {}, avail = store("avail") || {};
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
 const when = s => s ? new Date((s > 1e12 ? s : s * 1000)).toLocaleString("en-GB", {timeZone:"Europe/London", day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit"}) : "?";
+const escapeHtml = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
 async function get(path, pw, asText) {
   const r = await fetch(window.WORKER_URL + path, { headers: { "X-Password": pw } });
@@ -158,6 +171,33 @@ function table(target, heads, rows) {
 }
 const num = n => ({ t: mil(n), v: n || 0 });
 
+function squadSummary(q) {
+  if (!q) return "";
+  const heroes = (q.heroes || []).map(h => `${escapeHtml(h.name || "?")} ★${h.tier ?? "?"}`).join(" · ");
+  const troopsObj = q.troops || {};
+  let troopStr = "";
+  if (Array.isArray(troopsObj)) {
+    troopStr = troopsObj.map(x => `T${x.tier ?? "?"}: ${Number(x.count || 0).toLocaleString()}`).join(" · ");
+  } else {
+    troopStr = Object.entries(troopsObj).map(([k, v]) => `${k}: ${Number(v).toLocaleString()}`).join(" · ");
+  }
+  const load = q.soldier_load ? ` · Load ${Number(q.soldier_load).toLocaleString()}` : "";
+  const seen = q.seen_at ? ` · seen ${when(q.seen_at)}` : "";
+  return `<div class="squad-box">
+    <b>Squad ${q.squad ?? "?"}</b> — ${mil(q.power)}${load}${seen}
+    ${heroes ? `<ul class="hero-list">${(q.heroes || []).map(h => `<li>${escapeHtml(h.name || "?")} ★${h.tier ?? "?"}</li>`).join("")}</ul>` : ""}
+    ${troopStr ? `<div class="troop-line">Troops: ${troopStr}</div>` : ""}
+  </div>`;
+}
+
+function allSquadsCell(id) {
+  const list = squads[id]?.list || [];
+  if (!list.length) return "?";
+  const div = document.createElement("div");
+  div.innerHTML = list.map(q => squadSummary(q)).join("");
+  return { el: div, v: info(id).best };
+}
+
 function info(id) {
   const s = squads[id]?.list || [];
   const powers = s.map(q => Number(q.power) || 0).sort((a, b) => b - a);
@@ -169,7 +209,8 @@ function info(id) {
     else Object.keys(t).forEach(k => tiers.push(parseInt(k.replace(/\D/g, ""), 10)));
   }
   const good = tiers.filter(Number.isFinite);
-  return { powers, best: powers[0] || 0, tier: good.length ? Math.max(...good) : null,
+  return { powers, best: powers[0] || 0, second: powers[1] || 0,
+           tier: good.length ? Math.max(...good) : null,
            seen: Math.max(0, ...s.map(q => Number(q.seen_at) || 0)) };
 }
 
@@ -209,11 +250,17 @@ async function refresh() {
 }
 
 function render() {
-  table("rosterT", ["Name","Level","Might","Best squad","Top troop tier","Shield","Coords","Squad seen"],
-    members.map(m => { const i = info(m.uid); return [
-      m.name, m.level, num(m.power), i.best ? num(i.best) : "?", i.tier,
-      m.shielding == null ? "?" : Number(m.shielding) ? "Yes" : "No",
-      m.x + "," + m.y, { t: when(i.seen), v: i.seen }]; }));
+  table("rosterT", ["Name","Level","Might","Best squad","Top tier","Shield","Coords","All squads"],
+    members.map(m => {
+      const i = info(m.uid);
+      return [
+        m.name, m.level, num(m.power),
+        i.best ? num(i.best) : "?", i.tier,
+        m.shielding == null ? "?" : Number(m.shielding) ? "Yes" : "No",
+        m.x + "," + m.y,
+        allSquadsCell(m.uid)
+      ];
+    }));
   siege(); elixir();
 }
 
@@ -224,38 +271,38 @@ function siege() {
   const line = def.might * need / 100;
 
   $("siegeMeta").innerHTML =
-    `Difficulty <b>${diff}</b> · Territory level required <b>${def.lv}</b> · Enemy Might <b>${mil(def.might)}</b> · line <b>${mil(line)}</b> (${need}%)`;
+    `Difficulty <b>${diff}</b> · Territory level <b>${def.lv}</b> · Enemy Might <b>${mil(def.might)}</b> · one-hit line <b>${mil(line)}</b> (${need}%) · double-hit line <b>${mil(line * 2)}</b>`;
 
   const mut = $("siegeMutation");
-  if (diff >= 9) {
-    mut.hidden = false;
-    mut.textContent = MUTATION_TEXT_9_10;
-  } else {
-    mut.hidden = true;
-  }
+  if (diff >= 9) { mut.hidden = false; mut.textContent = MUTATION_TEXT_9_10; }
+  else mut.hidden = true;
 
   const list = members.map(m => ({ m, ...info(m.uid) }));
-  // Spare helpers: 2nd/3rd squads that still clear the line, from players who qualify on sanctuary level
-  const spare = [];
-  for (const p of [...list].sort((a, b) => b.best - a.best)) {
-    if ((p.m.level || 0) < def.lv) continue;
-    if (p.best >= line) p.powers.slice(1, 3).forEach(v => { if (v >= line) spare.push({ name: p.m.name, v }); });
-  }
-
   const rows = list.sort((a, b) => a.best - b.best).map(p => {
     const lvlOk = (p.m.level || 0) >= def.lv;
     if (!lvlOk) {
-      return [p.m.name, p.m.level, num(p.m.power), p.best ? num(p.best) : "?",
+      return [p.m.name, p.m.level, num(p.m.power), "?", "?",
         { t: "Level too low (need " + def.lv + ")", c: "bad", v: 0 }, ""];
     }
-    if (!p.best) return [p.m.name, p.m.level, num(p.m.power), "?", { t: "No squad data", v: 1 }, ""];
-    if (p.best >= line) return [p.m.name, p.m.level, num(p.m.power), num(p.best), { t: "OK", c: "ok", v: 2 }, ""];
-    const h = spare.shift();
-    return [p.m.name, p.m.level, num(p.m.power), num(p.best), { t: "Needs help", c: "bad", v: 0 },
-            h ? h.name + " (" + mil(h.v) + ")" : "None spare"];
+    const s1 = p.best, s2 = p.second;
+    const canOne = s1 >= line;
+    const canTwo = (s1 >= line && s2 >= line) || (s1 + s2 >= line * 2 && Math.max(s1, s2) >= line);
+
+    let statusCell;
+    let note = "";
+    if (!s1) statusCell = { t: "No squad data", v: 1 };
+    else if (!canOne) statusCell = { t: "Needs help", c: "bad", v: 0 };
+    else if (!canTwo) { statusCell = { t: "1 squad only", c: "warn", v: 1 }; note = "Needs 2nd squad for waves 17–20"; }
+    else statusCell = { t: "Ready (2 squads)", c: "ok", v: 2 };
+
+    return [
+      p.m.name, p.m.level, num(p.m.power),
+      s1 ? num(s1) : "?", s2 ? num(s2) : "?",
+      statusCell, note
+    ];
   });
 
-  table("siegeT", ["Name","Sanctuary","Might","Best squad","Status","Suggested helper"], rows);
+  table("siegeT", ["Name","Sanctuary","Might","Squad 1","Squad 2","Status","Note"], rows);
 }
 
 function pick(options, value, onchange) {
@@ -343,7 +390,7 @@ DIFFICULTY.forEach((d, i) => {
   if (!d) return;
   $("level").add(new Option(`${i} — Lv ${d.lv} · ${mil(d.might)}`, i));
 });
-$("level").value = "1";
+$("level").value = "5";
 
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
