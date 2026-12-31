@@ -214,7 +214,6 @@ function clampScale(s) {
 }
 function tilePx() { return Math.max(0.5, cam.scale); }
 
-// Flat top-down north-up projection
 function worldToScreen(wx, wy) {
   const r = cv.getBoundingClientRect(), s = tilePx();
   return {
@@ -443,7 +442,7 @@ function draw() {
     g.stroke();
   }
 
-  // 2. Player dots + shields — constant screen size
+  // 2. Player dots + shields
   const size = 4;
   for (const c of shown) {
     const p = worldToScreen(c.x, c.y);
@@ -460,21 +459,24 @@ function draw() {
     }
   }
 
-  // 3. Fixed city plates
-  for (const [id, mc] of Object.entries(mechCities)) {
-    const idN = Number(id);
-    if ((idN >= 20000 ? 2 : 1) !== era) continue;
-    if (compact && mc.level < 3) continue;
+  // 3. Fixed city plates — ALL levels drawn identically, sorted high-level first
+  const cityEntries = Object.entries(mechCities)
+    .filter(([id]) => (Number(id) >= 20000 ? 2 : 1) === era)
+    .sort((a, b) => (b[1].level || 0) - (a[1].level || 0));
+
+  for (const [id, mc] of cityEntries) {
     const p = worldToScreen(mc.x, mc.y);
     const live = mechsLive[id];
     const aid = live ? Number(live.alliance_id || live.aid || 0) : 0;
     const tag = live ? (live.alliance_tag || live.tag || "") : "";
     const label = (tag ? "[" + tag + "] " : "") + mc.name;
+
     g.save();
     g.font = compact ? "700 9px system-ui" : "700 11px system-ui";
     const tw = g.measureText(label).width;
     const bw = tw + 22, bh = compact ? 15 : 18;
     const x0 = p.x - bw/2, y0 = p.y - bh/2;
+
     let clash = false;
     for (const b of placed) if (x0 < b[2]+2 && x0+bw+2 > b[0] && y0 < b[3]+2 && y0+bh+2 > b[1]) { clash = true; break; }
     if (!clash) {
@@ -492,7 +494,7 @@ function draw() {
     g.restore();
   }
 
-  // 4. Hive tags — count ALWAYS shown
+  // 4. Hive tags — count always shown
   const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
   for (const hv of sorted) {
     const p = worldToScreen(hv.x, hv.y);
@@ -569,9 +571,7 @@ cv.onpointerdown = e => {
     const pts = [...fingers.values()];
     pinch = {
       dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
-      scale: cam.scale,
-      cx: (pts[0].x + pts[1].x) / 2,
-      cy: (pts[0].y + pts[1].y) / 2
+      scale: cam.scale
     };
   }
 };
