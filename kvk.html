@@ -33,11 +33,13 @@
   button.primary{background:var(--accent-2);border-color:var(--accent-2);font-weight:600}
   button.primary:hover:not(:disabled){background:#0d858a}
   small{color:var(--dim)}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-items:start}
   .team{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px}
   .team h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
   .team h3 .count{color:var(--dim);font-weight:600;font-size:12px}
-  .team ol{margin:0;padding-left:20px;font-size:13px}
+  .team ol{margin:0;padding-left:20px;font-size:13px;max-height:260px;overflow-y:auto}
+  .team ol::-webkit-scrollbar{width:8px}
+  .team ol::-webkit-scrollbar-thumb{background:#1e3a41;border-radius:8px}
   .team li{padding:2px 0}
   .team li .meta{color:var(--dim);font-size:12px;margin-left:6px;font-variant-numeric:tabular-nums}
   .role{display:inline-block;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;margin-left:6px;border:1px solid var(--line)}
@@ -95,7 +97,7 @@
     <label title="Second in command if the caller is unavailable">
       Backup <select id="backup"></select><span class="help">?</span>
     </label>
-    <label title="Player responsible for West turret rally/defence">
+    <label title="Player responsible for the target turret rally/defence">
       Turret lead <select id="turretLead"></select><span class="help">?</span>
     </label>
   </div>
@@ -112,7 +114,7 @@
     <label title="How many of the strongest turret-team players are tagged as Defence cover in Option B">
       Defence cover size <input id="defSize" type="number" value="8" style="width:60px"><span class="help">?</span>
     </label>
-    <label title="Sanctuary footprint is 3×3 tiles, so spot step defaults to 3 (packed edge-to-edge)">
+    <label title="Sanctuary footprint is 3x3 tiles, so spot step defaults to 3 (packed edge-to-edge)">
       Spot step <input id="spotStep" type="number" value="3" min="1" max="10" style="width:55px"><span class="help">?</span>
     </label>
     <button id="build" class="primary" title="Generate the plan for the selected option">Build assignments</button>
@@ -122,10 +124,10 @@
   <div class="row">
     <label title="Which turret your alliance is assigned to this KvK">
       Target turret <select id="targetTurret">
-        <option value="W">West (behind at 491,512)</option>
-        <option value="N">North</option>
-        <option value="S">South</option>
-        <option value="E">East</option>
+        <option value="W">West (493,502)</option>
+        <option value="N">North (510,502)</option>
+        <option value="S">South (493,498)</option>
+        <option value="E">East (510,498)</option>
       </select><span class="help">?</span>
     </label>
     <label title="Tick if Option B should push strong players to the outer edge of their team cluster">
@@ -143,7 +145,7 @@
     <label>Overflow min Y <input id="ominy" type="number" value="524"></label>
     <label>Overflow max Y <input id="omaxy" type="number" value="539"></label>
   </div>
-  <small style="display:block;margin-top:6px">Sanctuaries are 3×3 with the teleport coord at the centre; spots are spaced every <b>3 tiles</b> so there are no gaps. West turret nearest allowed spot is <b>491,512</b>.</small>
+  <small style="display:block;margin-top:6px">Sanctuaries are 3x3 with the teleport coord at the centre; spots are spaced every <b>3 tiles</b> so there are no gaps. The anchor automatically snaps to the block edge closest to your selected turret.</small>
 </div>
 
 <div id="attendanceHost" class="card hidden" style="margin-top:12px">
@@ -227,10 +229,10 @@ zone = Object.assign(zone, store("kvkZone") || {});
 attCollapsed = store("kvkAttCollapsed") === true;
 
 const TURRETS = {
-  W: { name: "West", x: 493, y: 502, edgeX: 491, edgeY: 512 },
-  N: { name: "North", x: 510, y: 502, edgeX: 509, edgeY: 514 },
-  S: { name: "South", x: 493, y: 498, edgeX: 491, edgeY: 488 },
-  E: { name: "East", x: 510, y: 498, edgeX: 513, edgeY: 488 }
+  W: { name: "West", x: 493, y: 502 },
+  N: { name: "North", x: 510, y: 502 },
+  S: { name: "South", x: 493, y: 498 },
+  E: { name: "East", x: 510, y: 498 }
 };
 
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
@@ -384,13 +386,31 @@ function renderAttendanceTable() {
   updateAttSummary();
 }
 
-// 3x3 sanctuaries: align grid to minX/minY with step (default 3), so centres tile edge-to-edge
+function blockAnchor(minX, maxX, minY, maxY, tx, ty) {
+  const loX = Math.min(minX, maxX), hiX = Math.max(minX, maxX);
+  const loY = Math.min(minY, maxY), hiY = Math.max(minY, maxY);
+  return {
+    x: Math.min(hiX, Math.max(loX, tx)),
+    y: Math.min(hiY, Math.max(loY, ty))
+  };
+}
+
 function makeSlots(minX, maxX, minY, maxY, anchorX, anchorY, step) {
   const loX = Math.min(minX, maxX), hiX = Math.max(minX, maxX);
   const loY = Math.min(minY, maxY), hiY = Math.max(minY, maxY);
+
+  const startX = anchorX <= loX ? loX : (anchorX >= hiX ? hiX : Math.floor((anchorX - loX) / step) * step + loX);
+  const startY = anchorY <= loY ? loY : (anchorY >= hiY ? hiY : Math.floor((anchorY - loY) / step) * step + loY);
+
+  const xs = [], ys = [];
+  for (let x = startX; x <= hiX; x += step) xs.push(x);
+  if (startX > loX) for (let x = startX - step; x >= loX; x -= step) xs.push(x);
+  for (let y = startY; y <= hiY; y += step) ys.push(y);
+  if (startY > loY) for (let y = startY - step; y >= loY; y -= step) ys.push(y);
+
   const slots = [];
-  for (let x = loX; x <= hiX; x += step) {
-    for (let y = loY; y <= hiY; y += step) {
+  for (const x of xs) {
+    for (const y of ys) {
       slots.push({ x, y, d: Math.hypot(x - anchorX, y - anchorY), used: false });
     }
   }
@@ -511,13 +531,11 @@ function buildAssignments() {
 
   $("output").classList.remove("hidden");
 
-  // Use the real turret center for distance reference, but the block's inner corner
-  // (minX / maxY or minX / minY depending on which side) is naturally the closest
-  // valid sanctuary centre to the turret — because slots start at the block's corner.
   const turret = TURRETS[zone.turret];
+  const anchor = blockAnchor(zone.minX, zone.maxX, zone.minY, zone.maxY, turret.x, turret.y);
 
-  const triPool = makeSlots(zone.minX, zone.maxX, zone.minY, zone.maxY, turret.x, turret.y, step);
-  const overflowPool = makeSlots(zone.ominX, zone.omaxX, zone.ominY, zone.omaxY, turret.x, turret.y, step);
+  const triPool = makeSlots(zone.minX, zone.maxX, zone.minY, zone.maxY, anchor.x, anchor.y, step);
+  const overflowPool = makeSlots(zone.ominX, zone.omaxX, zone.ominY, zone.omaxY, anchor.x, anchor.y, step);
 
   function claimNearest(x, y) {
     let s = takeNearestFree(triPool, x, y);
@@ -582,20 +600,26 @@ function buildAssignments() {
     m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
   });
 
+  const byUid = new Map([...teams.flat(), ...spareTeam, ...turretTeam].map(m => [m.uid, m]));
+  const coordOf = (uid) => {
+    const m = byUid.get(String(uid));
+    return m && m.spot ? `${m.spot.x},${m.spot.y}` : "—";
+  };
+
   const placementRows = [];
   teams.forEach((t, ti) => {
     t.forEach(m => placementRows.push({
       name: m.name, teamLabel: "Castle " + (ti+1), role: m.role,
-      spot: m.spot || { x: turret.x, y: turret.y, d: 0 }, bs: m.bs, area: m.area || "—"
+      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
     }));
   });
   spareTeam.forEach(m => placementRows.push({
     name: m.name, teamLabel: opt === "B" ? "Hit squad" : "Spare", role: m.role,
-    spot: m.spot || { x: turret.x, y: turret.y, d: 0 }, bs: m.bs, area: m.area || "—"
+    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
   }));
   turretTeam.forEach(m => placementRows.push({
     name: m.name, teamLabel: "Turret", role: m.defenceTag ? "Turret / Defence" : "Turret",
-    spot: m.spot || { x: turret.x, y: turret.y, d: 0 }, bs: m.bs, area: m.area || "—"
+    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
   }));
 
   lastPlacements[opt] = placementRows;
@@ -604,16 +628,14 @@ function buildAssignments() {
     const c = members.find(m => m.uid === callerId);
     const b = members.find(m => m.uid === backupId);
     const tl = members.find(m => m.uid === turretLeadId);
-    const caps = captains.map((m,i) => `<div>Castle ${i+1} captain: <b>${escapeHtml(m.name)}</b> <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></div>`).join("");
+    const caps = captains.map((m,i) => `<div>Castle ${i+1} captain: <b>${escapeHtml(m.name)}</b> <span class="role captain">Captain</span> · <b>${m.spot ? m.spot.x + "," + m.spot.y : "—"}</b></div>`).join("");
+    const spareLead = spareTeam[0];
     return `
-      <div>Caller: <b>${escapeHtml(c?.name || "—")}</b> <span class="role caller">Caller</span></div>
-      <div>Backup: <b>${escapeHtml(b?.name || "—")}</b> <span class="role backup">Backup</span></div>
-      <div>Turret lead: <b>${escapeHtml(tl?.name || "—")}</b> <span class="role lead">Turret lead</span></div>
+      <div>Caller: <b>${escapeHtml(c?.name || "—")}</b> <span class="role caller">Caller</span> · <b>${coordOf(callerId)}</b></div>
+      <div>Backup: <b>${escapeHtml(b?.name || "—")}</b> <span class="role backup">Backup</span> · <b>${coordOf(backupId)}</b></div>
+      <div>Turret lead: <b>${escapeHtml(tl?.name || "—")}</b> <span class="role lead">Turret lead</span> · <b>${coordOf(turretLeadId)}</b></div>
       ${caps}
-      <div>${opt === "B" ? "Hit squad lead (Spare)" : "Spare team lead"}: <b>${escapeHtml(spareTeam[0]?.name || "—")}</b></div>
-      <div>Assigned turret: <b>${turret.name} (${turret.x},${turret.y})</b> · nearest spot <b>${turret.edgeX},${turret.edgeY}</b></div>
-      <div>Priority block (TRI): <span class="badge">${zone.minX}–${zone.maxX} × ${zone.minY}–${zone.maxY}</span></div>
-      <div>Overflow block: <span class="badge">${zone.ominX}–${zone.omaxX} × ${zone.ominY}–${zone.omaxY}</span></div>
+      <div>${opt === "B" ? "Hit squad lead (Spare)" : "Spare team lead"}: <b>${escapeHtml(spareLead?.name || "—")}</b> · <b>${spareLead?.spot ? spareLead.spot.x + "," + spareLead.spot.y : "—"}</b></div>
     `;
   };
 
