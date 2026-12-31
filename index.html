@@ -146,7 +146,6 @@
       <input id="maxpow" type="number" placeholder="Max Might (M)">
     </div>
     <label><input id="open" type="checkbox"> Hide shielded players</label>
-    <button id="rotate">Rotate map 90°</button>
 
     <div id="info">Click a dot or a name for details.</div>
 
@@ -179,14 +178,13 @@ const $ = id => document.getElementById(id);
 const cv = $("c"), g = cv.getContext("2d");
 let cities = [], shown = [], picked = null, view = {x:0, y:0, k:1};
 let scanned = 0, loadedServer = null, hover = null;
-let turn = Number(localStorage.getItem("turn") ?? 1);
 
 const isShielded = c =>
   !!(Number(c.shielded) || c.shielded === true || Number(c.permanent_shield) || c.permanent_shield === true);
 const colour = c => c.alliance_id ? "hsl(" + (Number(c.alliance_id) * 137 % 360) + " 70% 62%)" : "#888";
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
-const pos = c => [[c.x, 1000 - c.y], [c.y, c.x], [1000 - c.x, c.y], [1000 - c.y, 1000 - c.x]][turn];
+const pos = c => [c.x, 1000 - c.y]; // fixed standard orientation (north up)
 
 const API = window.WORKER_URL;
 
@@ -449,12 +447,6 @@ cv.onpointercancel = e => {
 cv.onpointerleave = () => { hover = null; $("tip").style.display = "none"; draw(); };
 
 function updateHover(e) {
-  const tip = $("tip");
-  if (view.k < 2.5) {
-    if (hover) { hover = null; draw(); }
-    tip.style.display = "none";
-    return;
-  }
   const { r, s } = frame();
   const { u, v } = toMap(e);
   const x = (u - view.x) / view.k, y = (v - view.y) / view.k;
@@ -468,6 +460,7 @@ function updateHover(e) {
     hover = best;
     draw();
   }
+  const tip = $("tip");
   if (!best) {
     tip.style.display = "none";
     return;
@@ -495,11 +488,6 @@ function updateHover(e) {
   tip.style.top = top + "px";
 }
 
-$("rotate").onclick = () => {
-  turn = (turn + 1) % 4;
-  localStorage.setItem("turn", turn);
-  draw();
-};
 $("key").value = localStorage.getItem("key") || "";
 $("key").onchange = () => localStorage.setItem("key", $("key").value.trim());
 $("forget").onclick = () => { localStorage.removeItem("key"); $("key").value = ""; };
