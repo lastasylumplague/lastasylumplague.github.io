@@ -67,7 +67,7 @@
   .hit:hover{background:#1d383f}
   .hit .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hit .meta{color:var(--dim);flex:0 0 auto;font-variant-numeric:tabular-nums}
-  #wrap{flex:1;position:relative;min-width:0;background:radial-gradient(ellipse at center,#12262b 0%,var(--bg) 70%)}
+  #wrap{flex:1;position:relative;min-width:0;background:#141612}
   canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
   canvas.grabbing{cursor:grabbing}
   .hud{position:absolute;pointer-events:none;z-index:2;font-size:12px;color:var(--dim);user-select:none}
@@ -127,7 +127,7 @@
       <input id="maxpow" type="number" placeholder="Max Might (M)">
     </div>
     <label><input id="open" type="checkbox"> Hide shielded players</label>
-    <div id="info">Click a dot or a name for details.</div>
+    <div id="info">Click a dot, a city, or a name for details.</div>
     <div class="row">
       <button id="copy" disabled style="flex:1">Copy coords</button>
       <button id="copyCity" disabled style="flex:1">Copy + city</button>
@@ -143,7 +143,7 @@
     <div class="chip" id="chip-server">No server loaded</div>
     <div class="chip" id="chip-count">0 shown</div>
   </div>
-  <div id="hud-hint" class="hud">Drag to pan · scroll to zoom · click a dot</div>
+  <div id="hud-hint" class="hud">Drag to pan · scroll to zoom · click a dot or city</div>
   <div id="legend"><h4>Alliances</h4><div id="legend-body"></div></div>
   <div id="tip"></div>
 </main>
@@ -152,16 +152,24 @@
 <script>
 const $ = id => document.getElementById(id);
 const cv = $("c"), g = cv.getContext("2d");
-let cities = [], shown = [], picked = null, view = {x:0, y:0, k:1};
+let cities = [], shown = [], picked = null;
+let cam = { x: 500, y:500, scale: 1 };
 let scanned = 0, loadedServer = null, hover = null;
 let hiveTags = [];
+let mechCities = {}, mechTerritories = {}, mechsLive = {}, royalCity = null;
+let era = 1;
 
-// High-contrast palette from the tracker's DOT_RGB
+// Palette from official map.js
 const DOT_RGB = [
   [246,198,72],[86,204,242],[242,114,102],[245,152,66],[184,146,255],[116,226,178],
   [244,134,186],[248,226,112],[114,166,255],[255,176,132],[88,214,206],[222,166,255]
 ];
+const TERR_COLORS = [
+  "#56d0ba","#5cb43d","#4f71bf","#b352ba","#cc6fcf","#c75647","#c68c39","#dec51f",
+  "#56d0ba","#5cb43d","#4f71bf","#b352ba","#cc6fcf","#c75647","#c68c39","#dec51f"
+];
 const HIVE_CELL = 28, HIVE_MIN = 5;
+const WORLD_MIN = 1, WORLD_MAX = 1000, TEMPLE = [500, 500];
 
 const isShielded = c =>
   !!(Number(c.shielded) || c.shielded === true || Number(c.permanent_shield) || c.permanent_shield === true);
@@ -169,7 +177,6 @@ const allianceRgb = c => c.alliance_id ? DOT_RGB[Math.abs(Number(c.alliance_id))
 const colour = c => { const [r,gg,b] = allianceRgb(c); return `rgb(${r},${gg},${b})`; };
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
-const pos = c => [c.x, 1000 - c.y];
 
 const API = window.WORKER_URL;
 
@@ -187,18 +194,50 @@ async function api(path, method = "GET") {
   return d;
 }
 
-function cityPoints() {
-  return cities.filter(c => (c.level || 0) >= 5).map(c => ({ name: c.name, tag: c.alliance_tag || "", x: c.x, y: c.y }));
+async function loadStaticData() {
+  const [mc, mt] = await Promise.all([
+    fetch("mech_cities.json").then(r => r.json()),
+    fetch("mech_territories.json").then(r => r.json())
+  ]);
+  mechCities = mc || {};
+  mechTerritories = mt || {};
 }
+
+// Official isometric math
+function fitScale() {
+  const r = cv.getBoundingClientRect();
+  return Math.min(r.width, r.height) / (1000 * 0.85);
+}
+function clampScale(s) {
+  return Math.max(fitScale(), Math.min(40, Number(s) || fitScale()));
+}
+function tilePx() { return Math.max(0.5, cam.scale); }
+function worldToScreen(wx, wy) {
+  const r = cv.getBoundingClientRect(), s = tilePx() * 0.5;
+  const dx = wx - cam.x, dy = wy - cam.y;
+  return { x: (dx - dy) * s + r.width / 2, y: -(dx + dy) * s + r.height / 2 };
+}
+function screenToWorld(sx, sy) {
+  const r = cv.getBoundingClientRect(), s = tilePx() * 0.5;
+  const u = (sx - r.width / 2) / s, v = -((sy - r.height / 2) / s);
+  return { x: (u + v) / 2 + cam.x, y: (v - u) / 2 + cam.y };
+}
+function worldSquareToScreenPoly(x0, y0, x1, y1) {
+  return [worldToScreen(x0, y0), worldToScreen(x1, y0), worldToScreen(x1, y1), worldToScreen(x0, y1)];
+}
+
+// Nearest fixed city (Era-aware)
 function nearestCity(c) {
-  const pts = cityPoints();
-  if (!pts.length) return null;
   let best = null, bd = Infinity;
-  for (const p of pts) {
-    const d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2;
-    if (d < bd) { bd = d; best = p; }
+  for (const [id, mc] of Object.entries(mechCities)) {
+    const idN = Number(id);
+    const cityEra = idN >= 20000 ? 2 : 1;
+    if (cityEra !== era) continue;
+    if (mc.kind === "stronghold") continue;
+    const d = (mc.x - c.x) ** 2 + (mc.y - c.y) ** 2;
+    if (d < bd) { bd = d; best = { id, name: mc.name, level: mc.level, x: mc.x, y: mc.y, dist: Math.sqrt(d) }; }
   }
-  return best ? { ...best, dist: Math.sqrt(bd) } : null;
+  return best;
 }
 
 async function load() {
@@ -206,26 +245,33 @@ async function load() {
   if (!s) return;
   status("Loading server " + s + "…");
   try {
-    const d = await api("/v1/map/" + s + "?layers=cities");
+    const d = await api("/v1/map/" + s + "?layers=cities,mechs,royal_city");
     if (!Array.isArray(d.cities)) throw new Error("No city list in the reply.");
-    const changed = s !== loadedServer;
-    cities = d.cities; loadedServer = s; picked = null;
-    $("copy").disabled = true; $("copyCity").disabled = true;
-    $("info").textContent = "Click a dot or a name for details.";
-    scanned = d.scanned_at || 0;
+    if (!Object.keys(mechCities).length) await loadStaticData();
 
-    const old = changed ? "" : $("alliance").value;
+    cities = d.cities; loadedServer = s; picked = null;
+    mechsLive = {};
+    (d.mechs || []).forEach(m => { mechsLive[String(m.building_id || m.id)] = m; });
+    royalCity = d.royal_city || null;
+
+    // Era detection from live mechs
+    const ids = Object.keys(mechsLive);
+    era = ids.filter(id => Number(id) >= 20000).length * 2 >= ids.length ? 2 : 1;
+
+    scanned = d.scanned_at || 0;
+    $("copy").disabled = true; $("copyCity").disabled = true;
+    $("info").textContent = "Click a dot, a city, or a name for details.";
+
     const counts = new Map();
     for (const c of cities) if (c.alliance_tag) counts.set(c.alliance_tag, (counts.get(c.alliance_tag) || 0) + 1);
     $("alliance").replaceChildren(new Option("All alliances", ""),
       ...[...counts].sort((a, b) => b[1] - a[1]).map(([t, n]) => new Option(t + " (" + n + ")", t)));
-    $("alliance").value = counts.has(old) ? old : "";
 
-    if (changed) view = { x: 0, y: 0, k: 1 };
+    cam = { x: 500, y: 500, scale: fitScale() };
     $("chip-server").textContent = "Server " + s + " · scanned " +
       (scanned ? new Date(scanned * 1000).toLocaleString("en-GB") : "?");
     buildLegend(counts);
-    status("Server " + s + " loaded. " + cities.length + " cities.");
+    status("Server " + s + " loaded. " + cities.length + " cities. Era " + era + ".");
     filter();
   } catch (e) { status(e.message); }
 }
@@ -265,7 +311,6 @@ function buildLegend(counts) {
   }));
 }
 
-// Hive clustering: bucket into 28-tile cells, union-find within ±2 cells
 function buildHives() {
   const cells = new Map();
   for (const c of shown) {
@@ -327,18 +372,15 @@ function filter() {
     const meta = document.createElement("span"); meta.className = "meta";
     meta.textContent = "Lv " + c.level + " · " + mil(c.power) + " · " + c.x + "," + c.y;
     el.append(nm, meta);
-    el.onclick = () => focusCity(c);
+    el.onclick = () => focusPlayer(c);
     return el;
   }));
   buildHives();
   draw();
 }
 
-function focusCity(c) {
-  view.k = Math.max(view.k, 6);
-  const [mx, my] = pos(c);
-  view.x = 500 - mx * view.k;
-  view.y = 500 - my * view.k;
+function focusPlayer(c) {
+  cam.x = c.x; cam.y = c.y; cam.scale = clampScale(Math.max(cam.scale, 14));
   select(c);
 }
 
@@ -353,195 +395,200 @@ function select(c) {
     "Home server: " + (c.home_server ?? "?"),
     "Shield at last scan: " + (isShielded(c) ? "YES" : "no"),
   ];
-  if (nc) lines.push("Nearest city: " + nc.name + (nc.tag ? " [" + nc.tag + "]" : "") + " (" + nc.dist.toFixed(0) + " tiles)");
+  if (nc) lines.push("Nearest city: " + nc.name + " (" + nc.dist.toFixed(0) + " tiles)");
   $("info").textContent = lines.join("\n");
   $("copy").disabled = false;
   $("copyCity").disabled = !nc;
   draw();
 }
 
-function frame() {
-  const r = cv.getBoundingClientRect(), s = Math.min(r.width, r.height) / 1000;
-  return { r, s, ox: (r.width - 1000 * s) / 2, oy: (r.height - 1000 * s) / 2 };
-}
-
-function draw() {
-  const { r, s, ox, oy } = frame(), d = devicePixelRatio || 1;
-  cv.width = r.width * d; cv.height = r.height * d;
-  g.setTransform(d, 0, 0, d, 0, 0);
-  g.clearRect(0, 0, r.width, r.height);
-  g.translate(ox, oy); g.scale(s, s); g.translate(view.x, view.y); g.scale(view.k, view.k);
-
-  g.strokeStyle = "#1c343a"; g.lineWidth = 1 / view.k;
-  g.strokeRect(0, 0, 1000, 1000);
-  for (let i = 100; i < 1000; i += 100) {
-    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 1000); g.stroke();
-    g.beginPath(); g.moveTo(0, i); g.lineTo(1000, i); g.stroke();
-  }
-
-  g.fillStyle = "#ffd166";
-  g.fillRect(495, 495, 10, 10);
-
-  const size = Math.max(1.5, 5 / Math.sqrt(view.k));
-
-  for (const c of shown) {
-    const [mx, my] = pos(c);
-    g.fillStyle = colour(c);
-    g.fillRect(mx - size / 2, my - size / 2, size, size);
-  }
-
-  // Shield bubbles: pale blue fill + stroke, wrap the dot
-  const shieldR = Math.max(size * 1.6, 5 / Math.sqrt(view.k));
-  for (const c of shown) {
-    if (!isShielded(c)) continue;
-    const [mx, my] = pos(c);
+function drawTerritories() {
+  const s = tilePx() * 0.5;
+  const showAll = !$("alliance").value;
+  for (const [cid, entry] of Object.entries(mechTerritories)) {
+    const idN = Number(cid);
+    const cityEra = idN >= 20000 ? 2 : 1;
+    if (cityEra !== era) continue;
+    const pts = entry.p || [];
+    if (pts.length < 3) continue;
     g.beginPath();
-    g.arc(mx, my, shieldR, 0, Math.PI * 2);
-    g.fillStyle = "rgba(140, 206, 255, 0.22)";
+    for (let i = 0; i < pts.length; i++) {
+      const p = worldToScreen(pts[i][0], pts[i][1]);
+      if (i === 0) g.moveTo(p.x, p.y); else g.lineTo(p.x, p.y);
+    }
+    g.closePath();
+    const live = mechsLive[cid];
+    const aid = live ? Number(live.alliance_id || live.aid || 0) : 0;
+    const col = aid ? TERR_COLORS[Math.abs(aid) % TERR_COLORS.length] : "#2b3a2e";
+    g.fillStyle = aid ? hexA(col, 0.25) : "rgba(30,42,32,0.35)";
     g.fill();
-    g.strokeStyle = "rgba(214, 242, 255, 0.92)";
-    g.lineWidth = Math.max(1, shieldR * 0.18);
+    g.strokeStyle = aid ? hexA(col, 0.7) : "rgba(120,140,120,0.25)";
+    g.lineWidth = (tilePx() < 4 ? 2 : 1.2);
     g.stroke();
   }
+}
 
-  // Hive tags: dark pill with colored dot + [TAG] + count
-  if (!$("alliance").value) {
-    const compact = view.k < 3.2;
-    const placed = [];
-    const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
-    for (const hv of sorted) {
-      const [mx, my] = pos({ x: hv.x, y: hv.y });
-      // convert map coords to screen
-      const sx = (mx * view.k + view.x) * s + ox;
-      const sy = (my * view.k + view.y) * s + oy;
-      if (sx < -60 || sy < -30 || sx > r.width + 60 || sy > r.height + 30) continue;
-      const tag = hv.tag;
-      g.save();
-      g.font = compact ? "700 9px system-ui, sans-serif" : "800 11px system-ui, sans-serif";
-      const tw = g.measureText(tag).width;
-      const nw = compact ? 0 : g.measureText(String(hv.n)).width + 6;
-      const bw = tw + nw + (compact ? 14 : 18);
-      const bh = compact ? 15 : 21;
-      const x0 = sx - bw / 2, y0 = sy - bh / 2;
-      let clash = false;
-      for (const b of placed) {
-        if (x0 < b[2] + 2 && x0 + bw + 2 > b[0] && y0 < b[3] + 2 && y0 + bh + 2 > b[1]) { clash = true; break; }
-      }
-      if (clash) { g.restore(); continue; }
-      placed.push([x0, y0, x0 + bw, y0 + bh]);
-      const rgb = DOT_RGB[Math.abs(Number(hv.aid) || 0) % DOT_RGB.length];
-      const dotCol = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
-      const rad = bh / 2;
+function hexA(hex, a) {
+  const n = hex.replace("#", "");
+  const r = parseInt(n.slice(0,2),16), gg = parseInt(n.slice(2,4),16), b = parseInt(n.slice(4,6),16);
+  return `rgba(${r},${gg},${b},${a})`;
+}
+
+function drawCitiesAndMechs() {
+  const px = tilePx();
+  const compact = px < 3.2;
+  const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
+  const placed = [];
+
+  // Player dots
+  const size = Math.max(1.5, 5 / Math.sqrt(cam.scale));
+  for (const c of shown) {
+    const p = worldToScreen(c.x, c.y);
+    g.fillStyle = colour(c);
+    g.fillRect(p.x - size/2, p.y - size/2, size, size);
+    if (isShielded(c)) {
       g.beginPath();
-      if (g.roundRect) g.roundRect(x0, y0, bw, bh, rad); else g.rect(x0, y0, bw, bh);
-      g.fillStyle = "rgba(14, 18, 14, 0.82)";
+      g.arc(p.x, p.y, Math.max(size * 1.6, 5), 0, Math.PI*2);
+      g.fillStyle = "rgba(140, 206, 255, 0.22)";
       g.fill();
-      g.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.65)`;
+      g.strokeStyle = "rgba(214, 242, 255, 0.92)";
       g.lineWidth = 1;
       g.stroke();
-      g.beginPath();
-      g.arc(x0 + (compact ? 6.5 : 8), sy, compact ? 2.4 : 3, 0, Math.PI * 2);
-      g.fillStyle = dotCol;
-      g.fill();
-      g.textAlign = "left";
-      g.textBaseline = "middle";
-      g.fillStyle = "#f4efe4";
-      g.fillText(tag, x0 + (compact ? 11 : 14), sy + 0.5);
-      if (!compact) {
-        g.font = "600 9.5px system-ui, sans-serif";
-        g.fillStyle = "rgba(240, 230, 210, 0.72)";
-        g.fillText(String(hv.n), x0 + 14 + tw + 5, sy + 0.5);
+    }
+  }
+
+  // Fixed city plates
+  for (const [id, mc] of Object.entries(mechCities)) {
+    const idN = Number(id);
+    if ((idN >= 20000 ? 2 : 1) !== era) continue;
+    const p = worldToScreen(mc.x, mc.y);
+    const live = mechsLive[id];
+    const aid = live ? Number(live.alliance_id || live.aid || 0) : 0;
+    const tag = live ? (live.alliance_tag || live.tag || "") : "";
+    const label = (tag ? "[" + tag + "] " : "") + mc.name;
+    if (!compact || mc.level >= 3) {
+      g.save();
+      g.font = compact ? "700 9px system-ui" : "700 11px system-ui";
+      const tw = g.measureText(label).width;
+      const bw = tw + 30, bh = compact ? 15 : 18;
+      const x0 = p.x - bw/2, y0 = p.y - bh/2;
+      let clash = false;
+      for (const b of placed) if (x0 < b[2]+2 && x0+bw+2 > b[0] && y0 < b[3]+2 && y0+bh+2 > b[1]) { clash = true; break; }
+      if (!clash) {
+        placed.push([x0,y0,x0+bw,y0+bh]);
+        g.beginPath();
+        if (g.roundRect) g.roundRect(x0,y0,bw,bh,bh/2); else g.rect(x0,y0,bw,bh);
+        g.fillStyle = aid ? "rgba(182,46,40,0.86)" : "rgba(22,28,26,0.82)";
+        g.fill();
+        g.strokeStyle = "rgba(255,255,255,0.2)";
+        g.stroke();
+        g.fillStyle = "#fff";
+        g.fillText(label, x0 + 10, y0 + bh/2 + 4);
       }
       g.restore();
     }
   }
 
+  // Hive tags
+  for (const hv of sorted) {
+    const p = worldToScreen(hv.x, hv.y);
+    const tag = hv.tag;
+    g.save();
+    g.font = compact ? "700 9px system-ui" : "800 11px system-ui";
+    const tw = g.measureText(tag).width;
+    const bw = tw + (compact ? 14 : 18), bh = compact ? 15 : 21;
+    const x0 = p.x - bw/2, y0 = p.y - bh/2;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x0,y0,bw,bh,bh/2); else g.rect(x0,y0,bw,bh);
+    g.fillStyle = "rgba(14,18,14,0.82)";
+    g.fill();
+    g.fillStyle = "#f4efe4";
+    g.fillText(tag, x0 + (compact ? 11 : 14), p.y + 4);
+    g.restore();
+  }
+}
+
+function draw() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = r.width * d; cv.height = r.height * d;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.fillStyle = "#141612";
+  g.fillRect(0, 0, r.width, r.height);
+
+  drawTerritories();
+  drawCitiesAndMechs();
+
   if (picked) {
-    g.strokeStyle = "#fff"; g.lineWidth = 2 / view.k;
-    g.beginPath(); g.arc(...pos(picked), 12 / view.k, 0, Math.PI * 2); g.stroke();
+    const p = worldToScreen(picked.x, picked.y);
+    g.strokeStyle = "#fff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(p.x, p.y, 10, 0, Math.PI * 2); g.stroke();
   }
   if (hover && hover !== picked) {
-    g.strokeStyle = "rgba(95,220,210,.8)"; g.lineWidth = 1.5 / view.k;
-    g.beginPath(); g.arc(...pos(hover), 9 / view.k, 0, Math.PI * 2); g.stroke();
+    const p = worldToScreen(hover.x, hover.y);
+    g.strokeStyle = "rgba(95,220,210,.8)"; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(p.x, p.y, 8, 0, Math.PI * 2); g.stroke();
   }
 }
 
 function toMap(e) {
-  const { r, s, ox, oy } = frame();
-  return { u: (e.clientX - r.left - ox) / s, v: (e.clientY - r.top - oy) / s, s };
+  const r = cv.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
 cv.addEventListener("wheel", e => {
   e.preventDefault();
-  const { u, v } = toMap(e);
-  const k = Math.min(40, Math.max(1, view.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-  view.x = u - (u - view.x) * k / view.k;
-  view.y = v - (v - view.y) * k / view.k;
-  view.k = k; draw();
+  const m = toMap(e), before = screenToWorld(m.x, m.y);
+  cam.scale = clampScale(cam.scale * (e.deltaY < 0 ? 1.15 : 1/1.15));
+  const after = screenToWorld(m.x, m.y);
+  cam.x += before.x - after.x; cam.y += before.y - after.y;
+  draw();
 }, { passive: false });
 
-let drag = null, pinch = 0;
+let drag = null;
 const fingers = new Map();
-function zoomAt(e, factor) {
-  const { u, v } = toMap(e);
-  const k = Math.min(40, Math.max(1, view.k * factor));
-  view.x = u - (u - view.x) * k / view.k;
-  view.y = v - (v - view.y) * k / view.k;
-  view.k = k; draw();
-}
-function spread() { const [p, q] = [...fingers.values()]; return Math.hypot(p.x - q.x, p.y - q.y); }
-
 cv.onpointerdown = e => {
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   cv.setPointerCapture(e.pointerId);
-  if (fingers.size === 1) { drag = { x: e.clientX, y: e.clientY, moved: false }; cv.classList.add("grabbing"); }
-  else { drag = null; if (fingers.size === 2) pinch = spread(); }
+  if (fingers.size === 1) { drag = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y, moved: false }; cv.classList.add("grabbing"); }
+  else drag = null;
 };
 cv.onpointermove = e => {
   if (!fingers.has(e.pointerId)) { updateHover(e); return; }
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (fingers.size === 2) {
-    const d = spread(), [p, q] = [...fingers.values()];
-    if (pinch) zoomAt({ clientX: (p.x + q.x) / 2, clientY: (p.y + q.y) / 2 }, d / pinch);
-    pinch = d; return;
-  }
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (!drag.moved && Math.hypot(dx, dy) < 6) return;
-  const { s } = frame();
-  view.x += dx / s; view.y += dy / s;
-  drag = { x: e.clientX, y: e.clientY, moved: true };
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  const s = tilePx() * 0.5;
+  const du = -dx / s, dv = dy / s;
+  cam.x = drag.camX + (du + dv) / 2;
+  cam.y = drag.camY + (dv - du) / 2;
+  drag.moved = true;
   draw();
 };
 cv.onpointerup = e => {
   if (drag && !drag.moved) {
-    const { u, v, s } = toMap(e);
-    const x = (u - view.x) / view.k, y = (v - view.y) / view.k;
-    let best = null, dist = (e.pointerType === "touch" ? 22 : 10) / (s * view.k);
+    const m = toMap(e);
+    const wpt = screenToWorld(m.x, m.y);
+    let best = null, bd = 14 / tilePx();
     for (const c of shown) {
-      const [mx, my] = pos(c), n = Math.hypot(mx - x, my - y);
-      if (n < dist) { best = c; dist = n; }
+      const d = Math.hypot(c.x - wpt.x, c.y - wpt.y);
+      if (d < bd) { bd = d; best = c; }
     }
     if (best) select(best);
   }
-  fingers.delete(e.pointerId); drag = null; pinch = 0;
+  fingers.delete(e.pointerId); drag = null;
   cv.classList.remove("grabbing");
 };
-cv.onpointercancel = e => {
-  fingers.delete(e.pointerId); drag = null; pinch = 0;
-  cv.classList.remove("grabbing");
-};
+cv.onpointercancel = e => { fingers.delete(e.pointerId); drag = null; cv.classList.remove("grabbing"); };
 cv.onpointerleave = () => { hover = null; $("tip").style.display = "none"; draw(); };
 
 function updateHover(e) {
-  const { r, s } = frame();
-  const { u, v } = toMap(e);
-  const x = (u - view.x) / view.k, y = (v - view.y) / view.k;
-  const dist = 12 / (s * view.k);
-  let best = null, bd = dist;
+  const m = toMap(e);
+  const wpt = screenToWorld(m.x, m.y);
+  let best = null, bd = 14 / tilePx();
   for (const c of shown) {
-    const [mx, my] = pos(c), n = Math.hypot(mx - x, my - y);
-    if (n < bd) { best = c; bd = n; }
+    const d = Math.hypot(c.x - wpt.x, c.y - wpt.y);
+    if (d < bd) { bd = d; best = c; }
   }
   if (best !== hover) { hover = best; draw(); }
   const tip = $("tip");
