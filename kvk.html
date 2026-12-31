@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KvK assignments · TRI</title>
+<style>
+  :root{
+    --bg:#0b1619; --panel:#111f23; --panel-2:#15292e; --line:#234048;
+    --ink:#e3eef0; --dim:#8fa8ad; --accent:#5fdcd2; --accent-2:#0a6a6e;
+    --warn:#f87171; --ok:#4ade80; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;padding:16px;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    background:var(--bg);color:var(--ink);max-width:1200px;margin:0 auto;
+  }
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  h1{font-size:20px;margin:8px 0 4px}
+  h2{font-size:15px;margin:22px 0 8px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input,select,button{
+    font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);
+    border-radius:8px;padding:7px 9px;outline:none;
+  }
+  input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(95,220,210,.15)}
+  button{cursor:pointer}
+  button:hover:not(:disabled){border-color:var(--accent);background:#1a3238}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent-2);border-color:var(--accent-2);font-weight:600}
+  button.primary:hover:not(:disabled){background:#0d858a}
+  small{color:var(--dim)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .team{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px}
+  .team h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .team h3 .count{color:var(--dim);font-weight:600;font-size:12px}
+  .team ol{margin:0;padding-left:20px;font-size:13px}
+  .team li{padding:2px 0}
+  .team li .meta{color:var(--dim);font-size:12px;margin-left:6px;font-variant-numeric:tabular-nums}
+  .role{display:inline-block;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;margin-left:6px;border:1px solid var(--line)}
+  .role.caller{color:#f8c654;border-color:#f8c654}
+  .role.captain{color:#5fdcd2;border-color:#5fdcd2}
+  .role.lead{color:#4ade80;border-color:#4ade80}
+  .role.backup{color:#94acb1;border-color:#94acb1}
+  .rule{background:var(--panel-2);border-left:3px solid var(--accent);padding:8px 12px;border-radius:6px;margin:8px 0;font-size:13px}
+  .rule.warn{border-left-color:var(--warn)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;white-space:nowrap}
+  th{color:var(--dim);font-weight:600}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  select.att{width:auto;padding:3px 6px;font-size:12px}
+  .tabs{display:flex;gap:6px;margin:10px 0}
+  .tabs button{background:transparent;border:1px solid transparent;font-weight:700}
+  .tabs button.on{background:var(--accent-2);border-color:var(--accent-2)}
+  .hidden{display:none !important}
+  @media(max-width:760px){ body{padding:10px} }
+</style>
+</head>
+<body>
+<a href="index.html">← Back to map</a> · <a href="tools.html">TRI tools</a> · <a href="battle.html">Battle predictor</a>
+<h1>KvK assignments</h1>
+<small>Builds a sorted plan from your TRI roster and best squads. Load squads on the TRI tools page first if they're missing.</small>
+
+<div class="card" style="margin-top:14px">
+  <div class="row">
+    <input id="pw" type="password" placeholder="Alliance password" autocomplete="off">
+    <button id="load" class="primary">Load TRI roster</button>
+    <button id="refresh" disabled>Refresh squads</button>
+    <span id="status" style="margin-left:6px">Enter password and press Load.</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label>Caller <select id="caller"></select></label>
+    <label>Backup <select id="backup"></select></label>
+    <label>Turret lead <select id="turretLead"></select></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label>Min squad for castle (M) <input id="minCastle" type="number" value="18" style="width:70px"></label>
+    <label>Team size <input id="teamSize" type="number" value="20" style="width:60px"></label>
+    <label>Spare team size <input id="spareSize" type="number" value="5" style="width:60px"></label>
+    <label>Hit squad size <input id="hitSize" type="number" value="6" style="width:60px"></label>
+    <label>Defence cover size <input id="defSize" type="number" value="8" style="width:60px"></label>
+    <button id="build" class="primary">Build assignments</button>
+  </div>
+</div>
+
+<div id="output" class="hidden">
+  <div class="tabs">
+    <button data-opt="A" class="on">Option A · Peaceful</button>
+    <button data-opt="B">Option B · War</button>
+  </div>
+
+  <div id="optA">
+    <h2>Roles</h2>
+    <div class="card" id="rolesA"></div>
+    <h2>Teams</h2>
+    <div class="grid" id="teamsA"></div>
+    <h2>Seating (closest to castle first)</h2>
+    <div class="card" id="seatingA"></div>
+    <h2>Reinforcements</h2>
+    <div class="card" id="reinforceA"></div>
+    <h2>Rules</h2>
+    <div class="rule">Castle and turrets only. No base or sanctuary hits.</div>
+    <div class="rule warn">If 331 breaks the deal, only the caller says when to switch to Option B.</div>
+  </div>
+
+  <div id="optB" class="hidden">
+    <h2>Roles</h2>
+    <div class="card" id="rolesB"></div>
+    <h2>Teams</h2>
+    <div class="grid" id="teamsB"></div>
+    <h2>Hit squad</h2>
+    <div class="card" id="hitB"></div>
+    <h2>Defence cover</h2>
+    <div class="card" id="defB"></div>
+    <h2>Seating (captains closest, strong on exposed edges, smaller inside)</h2>
+    <div class="card" id="seatingB"></div>
+    <h2>Shields / going offline</h2>
+    <div class="card" id="shieldB"></div>
+    <h2>Rules</h2>
+    <div class="rule">No solo hunting. Castle calls come before base hits.</div>
+    <div class="rule">Check hospital space and heal often.</div>
+    <div class="rule">Hit squad targets enemy bases when called.</div>
+    <div class="rule">Defence cover reinforces TRI members under attack.</div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let members = [], squads = {}, attendance = {}, opt = "A";
+
+const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
+squads = store("squads") || {};
+attendance = store("kvkAttendance") || {};
+
+const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
+const status = t => $("status").textContent = t;
+const escapeHtml = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+async function get(path, pw) {
+  const r = await fetch(window.WORKER_URL + path, { headers: { "X-Password": pw } });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error("Error " + r.status + ": " + (d.error || "request failed")); }
+  return r.json();
+}
+
+function bestSquad(uid) {
+  const list = squads[uid]?.list || [];
+  let best = null, bestPow = -1, bestTier = 0;
+  for (const q of list) {
+    const pow = Number(q.power) || 0;
+    let tier = 0;
+    for (const h of q.heroes || []) tier = Math.max(tier, parseInt(String(h.tier).replace(/\D/g, ""), 10) || 0);
+    const tr = q.troops || {};
+    if (Array.isArray(tr)) tr.forEach(x => tier = Math.max(tier, parseInt(String(x.tier).replace(/\D/g, ""), 10) || 0));
+    else Object.keys(tr).forEach(k => tier = Math.max(tier, parseInt(k.replace(/\D/g, ""), 10) || 0));
+    if (pow > bestPow) { bestPow = pow; best = q; bestTier = tier; }
+    else if (pow === bestPow && tier > bestTier) { best = q; bestTier = tier; }
+  }
+  return { power: Math.max(0, bestPow), tier: bestTier, squad: best };
+}
+
+function loadRoster() {
+  status("Loading roster…");
+  const pw = $("pw").value.trim();
+  if (!pw) return status("Enter password.");
+  get("/v1/alliances/325/TRI", pw).then(d => {
+    members = (d.members || d.alliance?.members || []).map(m => ({
+      ...m, uid: String(m.uid),
+      name: m.name || m.nick || "?",
+      power: Number(m.power) || 0,
+      level: Number(m.level ?? m.lv ?? 0),
+      kills: Number(m.kills) || 0,
+    }));
+    localStorage.setItem("key", pw);
+    status(members.length + " members loaded. Refresh squads if needed, then Build assignments.");
+    $("refresh").disabled = false;
+    $("build").disabled = false;
+    fillRoleSelects();
+    for (const m of members) if (!attendance[m.uid]) attendance[m.uid] = "unconfirmed";
+    renderAttendanceTable();
+  }).catch(e => status(e.message));
+}
+
+async function refreshSquads() {
+  if (!members.length) return status("Load roster first.");
+  $("refresh").disabled = true;
+  const queue = [...members];
+  let done = 0, fail = 0;
+  async function worker() {
+    for (let m; (m = queue.shift()); ) {
+      try {
+        const d = await get("/v1/players/" + m.uid + "?fresh=1", $("pw").value);
+        const p = d.player || d;
+        if (p.squads?.length) squads[m.uid] = { list: p.squads };
+      } catch (e) { fail++; }
+      status("Squads: " + (++done) + "/" + members.length + (fail ? ", " + fail + " failed" : ""));
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  store("squads", squads);
+  $("refresh").disabled = false;
+  status("Squads refreshed.");
+}
+
+function fillRoleSelects() {
+  const opts = '<option value="">—</option>' + members.map(m => `<option value="${m.uid}">${escapeHtml(m.name)}</option>`).join("");
+  $("caller").innerHTML = opts;
+  $("backup").innerHTML = opts;
+  $("turretLead").innerHTML = opts;
+  $("caller").value = $("caller").value || (members[0]?.uid || "");
+}
+
+let attendanceTableHost = null;
+function renderAttendanceTable() {
+  if (!attendanceTableHost) {
+    attendanceTableHost = document.createElement("div");
+    attendanceTableHost.className = "card";
+    attendanceTableHost.style.marginTop = "12px";
+    $("output").before(attendanceTableHost);
+  }
+  const rows = [...members].sort((a,b) => a.name.localeCompare(b.name)).map(m => {
+    const bs = bestSquad(m.uid);
+    return `<tr>
+      <td>${escapeHtml(m.name)}</td>
+      <td class="num">${m.power ? mil(m.power) : "?"}</td>
+      <td class="num">${bs.power ? mil(bs.power) : "?"}</td>
+      <td class="num">${bs.tier || "?"}</td>
+      <td><select class="att" data-uid="${m.uid}">
+        ${["yes","unconfirmed","no"].map(v => `<option value="${v}" ${attendance[m.uid]===v?"selected":""}>${v}</option>`).join("")}
+      </select></td>
+    </tr>`;
+  }).join("");
+  attendanceTableHost.innerHTML = `<h2 style="margin:0 0 8px">Attendance</h2>
+    <div style="overflow:auto"><table>
+      <tr><th>Name</th><th class="num">Might</th><th class="num">Best squad</th><th class="num">Top tier</th><th>Attending?</th></tr>
+      ${rows}
+    </table></div>`;
+  attendanceTableHost.querySelectorAll("select.att").forEach(sel => {
+    sel.onchange = () => {
+      attendance[sel.dataset.uid] = sel.value;
+      store("kvkAttendance", attendance);
+    };
+  });
+}
+
+function buildAssignments() {
+  if (!members.length) return status("Load roster first.");
+  const minCastle = (Number($("minCastle").value) || 18) * 1e6;
+  const teamSize = Math.max(1, Number($("teamSize").value) || 20);
+  const spareSize = Math.max(1, Number($("spareSize").value) || 5);
+  const hitSize = Math.max(0, Number($("hitSize").value) || 6);
+  const defSize = Math.max(0, Number($("defSize").value) || 8);
+
+  const enriched = members.map(m => {
+    const bs = bestSquad(m.uid);
+    return { ...m, bs, att: attendance[m.uid] || "unconfirmed" };
+  });
+  const attending = enriched.filter(m => m.att !== "no");
+  const sorted = [...attending].sort((a,b) =>
+    (b.bs.power - a.bs.power) || (b.bs.tier - a.bs.tier) || (b.power - a.power));
+
+  const callerId = $("caller").value;
+  const backupId = $("backup").value;
+  const turretLeadId = $("turretLead").value;
+
+  const castleEligible = sorted.filter(m => m.bs.power >= minCastle);
+  const captains = castleEligible.slice(0, 4);
+  const fillers = castleEligible.slice(4, 4 + 4 * (teamSize - 1));
+
+  const teams = [[],[],[],[]];
+  captains.forEach((c, i) => teams[i].push({ ...c, role: "Captain" }));
+  fillers.forEach((m, idx) => {
+    const t = idx % 4;
+    teams[t].push({ ...m, role: "Filler" });
+  });
+  let cursor = 4 + fillers.length;
+  for (let t = 0; t < 4; t++) {
+    while (teams[t].length < teamSize && cursor < sorted.length) {
+      const m = sorted[cursor++];
+      if (teams.flat().some(x => x.uid === m.uid)) continue;
+      teams[t].push({ ...m, role: "Filler" });
+    }
+  }
+
+  const used = new Set(teams.flat().map(m => m.uid));
+  const spareTeam = sorted.filter(m => !used.has(m.uid)).slice(0, spareSize).map(m => ({ ...m, role: "Spare" }));
+  spareTeam.forEach(m => used.add(m.uid));
+  const turretTeam = sorted.filter(m => !used.has(m.uid)).map(m => ({ ...m, role: "Turret" }));
+  turretTeam.forEach(m => used.add(m.uid));
+
+  const hitSquad = (opt === "B")
+    ? sorted.filter(m => !teams.flat().slice(0,4).some(c => c.uid === m.uid))
+            .slice(0, hitSize)
+            .map(m => ({ ...m, role: "Hit squad" }))
+    : [];
+  const defCover = (opt === "B")
+    ? sorted.filter(m => !teams.flat().some(t => t.uid === m.uid) && !hitSquad.some(h => h.uid === m.uid))
+            .slice(0, defSize)
+            .map(m => ({ ...m, role: "Defence" }))
+    : [];
+
+  const shieldList = enriched.filter(m => m.att !== "yes" || (opt === "B" && !m.bs.power));
+
+  $("output").classList.remove("hidden");
+
+  const roleHtml = () => {
+    const c = members.find(m => m.uid === callerId);
+    const b = members.find(m => m.uid === backupId);
+    const tl = members.find(m => m.uid === turretLeadId);
+    const caps = captains.map((m,i) => `<div>Castle ${i+1} captain: <b>${escapeHtml(m.name)}</b> <span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></div>`).join("");
+    return `
+      <div>Caller: <b>${escapeHtml(c?.name || "—")}</b> <span class="role caller">Caller</span></div>
+      <div>Backup: <b>${escapeHtml(b?.name || "—")}</b> <span class="role backup">Backup</span></div>
+      <div>Turret lead: <b>${escapeHtml(tl?.name || "—")}</b> <span class="role lead">Turret lead</span></div>
+      ${caps}
+      <div>Spare team lead: <b>${escapeHtml(spareTeam[0]?.name || "—")}</b></div>
+    `;
+  };
+
+  const teamCard = (title, list) => {
+    const items = list.map(m => `<li>${escapeHtml(m.name)}<span class="role ${m.role.toLowerCase().includes("captain") ? "captain" : ""}">${m.role}</span><span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></li>`).join("");
+    return `<div class="team"><h3>${title}<span class="count">${list.length}</span></h3><ol>${items}</ol></div>`;
+  };
+
+  const teamsHtml = teams.map((t, i) => teamCard(`Castle team ${i+1}`, t)).join("")
+    + teamCard("Spare team (next 5)", spareTeam)
+    + teamCard("West turret", turretTeam);
+
+  const seatingList = [...captains, ...fillers, ...sorted.filter(m => !castleEligible.some(c => c.uid === m.uid))]
+    .map((m, i) => `<div>${i+1}. ${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)}</span></div>`).join("");
+
+  const reinforcementBuckets = () => {
+    const spareStrong = [...spareTeam, ...turretTeam].sort((a,b) => b.bs.power - a.bs.power);
+    const castleBucket = spareStrong.slice(0, Math.ceil(spareStrong.length * 0.6));
+    const turretBucket = spareStrong.slice(castleBucket.length);
+    return `<div>Castle reinforcement: ${castleBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
+            <div style="margin-top:6px">Turret reinforcement: ${turretBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>`;
+  };
+
+  $("rolesA").innerHTML = roleHtml();
+  $("teamsA").innerHTML = teamsHtml;
+  $("seatingA").innerHTML = seatingList;
+  $("reinforceA").innerHTML = reinforcementBuckets();
+
+  $("rolesB").innerHTML = roleHtml();
+  $("teamsB").innerHTML = teamsHtml;
+  $("hitB").innerHTML = hitSquad.length
+    ? hitSquad.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></div>`).join("")
+    : "<small>No hit squad (Option A or not enough players).</small>";
+  $("defB").innerHTML = defCover.length
+    ? defCover.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></div>`).join("")
+    : "<small>No defence cover assigned.</small>";
+
+  const edgeCount = Math.max(4, Math.ceil(sorted.length * 0.35));
+  const sortedForB = [...sorted].sort((a,b) => b.bs.power - a.bs.power);
+  const edges = sortedForB.slice(0, edgeCount);
+  const inside = sortedForB.slice(edgeCount);
+  $("seatingB").innerHTML =
+    `<div><b>Captains (closest):</b> ${captains.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
+     <div style="margin-top:6px"><b>Exposed edges (strong):</b> ${edges.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
+     <div style="margin-top:6px"><b>Inside (smaller):</b> ${inside.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>`;
+
+  $("shieldB").innerHTML = shieldList.length
+    ? shieldList.map(m => `<div>${escapeHtml(m.name)} — ${m.att === "no" ? "not attending" : m.att === "unconfirmed" ? "unconfirmed" : "no squad data"} <span class="role backup">Shield</span></div>`).join("")
+    : "<small>No players need shields.</small>";
+
+  status("Assignments built for Option " + opt + ".");
+}
+
+function switchOpt() {
+  opt = this.dataset.opt;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.opt === opt));
+  $("optA").classList.toggle("hidden", opt !== "A");
+  $("optB").classList.toggle("hidden", opt !== "B");
+  if (members.length) buildAssignments();
+}
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = switchOpt);
+$("pw").value = localStorage.getItem("key") || "";
+$("load").onclick = loadRoster;
+$("refresh").onclick = refreshSquads;
+$("build").onclick = buildAssignments;
+</script>
+</body>
+</html>
