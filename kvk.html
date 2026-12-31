@@ -76,7 +76,7 @@
 </style>
 </head>
 <body>
-<a href="index.html">← Back to map</a> · <a href="tools.html">TRI tools</a>
+<a href="index.html">← Back to map</a> · <a href="tools.html">TRI tools</a> · <a href="battle.html">Battle predictor</a>
 <h1>KvK assignments</h1>
 <small>Builds a sorted plan from your TRI roster and best squads. Load squads on the TRI tools page first if they're missing.</small>
 
@@ -112,8 +112,8 @@
     <label title="How many of the strongest turret-team players are tagged as Defence cover in Option B">
       Defence cover size <input id="defSize" type="number" value="8" style="width:60px"><span class="help">?</span>
     </label>
-    <label title="Spacing between assigned spots inside your zone block">
-      Spot step <input id="spotStep" type="number" value="4" min="1" max="10" style="width:55px"><span class="help">?</span>
+    <label title="Sanctuary footprint is 3×3 tiles, so spot step defaults to 3 (packed edge-to-edge)">
+      Spot step <input id="spotStep" type="number" value="3" min="1" max="10" style="width:55px"><span class="help">?</span>
     </label>
     <button id="build" class="primary" title="Generate the plan for the selected option">Build assignments</button>
   </div>
@@ -122,10 +122,10 @@
   <div class="row">
     <label title="Which turret your alliance is assigned to this KvK">
       Target turret <select id="targetTurret">
-        <option value="W">West (493,502)</option>
-        <option value="N">North (510,502)</option>
-        <option value="S">South (493,498)</option>
-        <option value="E">East (510,498)</option>
+        <option value="W">West (behind at 491,512)</option>
+        <option value="N">North</option>
+        <option value="S">South</option>
+        <option value="E">East</option>
       </select><span class="help">?</span>
     </label>
     <label title="Tick if Option B should push strong players to the outer edge of their team cluster">
@@ -136,14 +136,14 @@
   <div class="zone-box">
     <label>TRI block min X <input id="bminx" type="number" value="491"></label>
     <label>TRI block max X <input id="bmaxx" type="number" value="515"></label>
-    <label>TRI block min Y <input id="bminy" type="number" value="509"></label>
+    <label>TRI block min Y <input id="bminy" type="number" value="512"></label>
     <label>TRI block max Y <input id="bmaxy" type="number" value="542"></label>
     <label>Overflow min X <input id="ominx" type="number" value="533"></label>
     <label>Overflow max X <input id="omaxx" type="number" value="548"></label>
     <label>Overflow min Y <input id="ominy" type="number" value="524"></label>
     <label>Overflow max Y <input id="omaxy" type="number" value="539"></label>
   </div>
-  <small style="display:block;margin-top:6px">Castle teams 1–4 + spare always go into the <b>TRI block</b> first. Overflow/shared space is used only if the TRI block runs out or for the rest/turret group.</small>
+  <small style="display:block;margin-top:6px">Sanctuaries are 3×3 with the teleport coord at the centre; spots are spaced every <b>3 tiles</b> so there are no gaps. West turret nearest allowed spot is <b>491,512</b>.</small>
 </div>
 
 <div id="attendanceHost" class="card hidden" style="margin-top:12px">
@@ -176,7 +176,7 @@
     <div class="card" id="reinforceA"></div>
     <h2>Rules</h2>
     <div class="rule">Castle and turrets only. No base or sanctuary hits.</div>
-    <div class="rule warn">If opposing server breaks the deal, only the caller says when to switch to Option B.</div>
+    <div class="rule warn">If 331 breaks the deal, only the caller says when to switch to Option B.</div>
   </div>
 
   <div id="optB" class="hidden">
@@ -213,9 +213,9 @@ const $ = id => document.getElementById(id);
 let members = [], squads = {}, attendance = {}, opt = "A";
 let zone = {
   turret: "W",
-  minX: 491, maxX: 515, minY: 509, maxY: 542,
+  minX: 491, maxX: 515, minY: 512, maxY: 542,
   ominX: 533, omaxX: 548, ominY: 524, omaxY: 539,
-  edgeMode: false, spotStep: 4
+  edgeMode: false, spotStep: 3
 };
 let lastPlacements = { A: [], B: [] };
 let attCollapsed = false;
@@ -227,10 +227,10 @@ zone = Object.assign(zone, store("kvkZone") || {});
 attCollapsed = store("kvkAttCollapsed") === true;
 
 const TURRETS = {
-  W: { name: "West", x: 493, y: 502 },
-  N: { name: "North", x: 510, y: 502 },
-  S: { name: "South", x: 493, y: 498 },
-  E: { name: "East", x: 510, y: 498 }
+  W: { name: "West", x: 493, y: 502, edgeX: 491, edgeY: 512 },
+  N: { name: "North", x: 510, y: 502, edgeX: 509, edgeY: 514 },
+  S: { name: "South", x: 493, y: 498, edgeX: 491, edgeY: 488 },
+  E: { name: "East", x: 510, y: 498, edgeX: 513, edgeY: 488 }
 };
 
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
@@ -263,14 +263,14 @@ function loadZoneUI() {
   $("targetTurret").value = zone.turret || "W";
   $("bminx").value = zone.minX ?? 491;
   $("bmaxx").value = zone.maxX ?? 515;
-  $("bminy").value = zone.minY ?? 509;
+  $("bminy").value = zone.minY ?? 512;
   $("bmaxy").value = zone.maxY ?? 542;
   $("ominx").value = zone.ominX ?? 533;
   $("omaxx").value = zone.omaxX ?? 548;
   $("ominy").value = zone.ominY ?? 524;
   $("omaxy").value = zone.omaxY ?? 539;
   $("edgeMode").checked = !!zone.edgeMode;
-  $("spotStep").value = zone.spotStep ?? 4;
+  $("spotStep").value = zone.spotStep ?? 3;
 }
 
 function readZoneUI() {
@@ -284,7 +284,7 @@ function readZoneUI() {
   zone.ominY = Number($("ominy").value) || zone.minY;
   zone.omaxY = Number($("omaxy").value) || zone.minY + 15;
   zone.edgeMode = $("edgeMode").checked;
-  zone.spotStep = Math.max(1, Number($("spotStep").value) || 4);
+  zone.spotStep = Math.max(1, Number($("spotStep").value) || 3);
   store("kvkZone", zone);
 }
 
@@ -384,6 +384,7 @@ function renderAttendanceTable() {
   updateAttSummary();
 }
 
+// 3x3 sanctuaries: align grid to minX/minY with step (default 3), so centres tile edge-to-edge
 function makeSlots(minX, maxX, minY, maxY, anchorX, anchorY, step) {
   const loX = Math.min(minX, maxX), hiX = Math.max(minX, maxX);
   const loY = Math.min(minY, maxY), hiY = Math.max(minY, maxY);
@@ -457,7 +458,7 @@ function buildAssignments() {
   const teamSize = Math.max(1, Number($("teamSize").value) || 5);
   const spareSize = Math.max(1, Number($("spareSize").value) || 5);
   const defSize = Math.max(0, Number($("defSize").value) || 8);
-  const step = Math.max(1, zone.spotStep || 4);
+  const step = Math.max(1, zone.spotStep || 3);
 
   const enriched = members.map(m => {
     const bs = bestSquad(m.uid);
@@ -510,10 +511,13 @@ function buildAssignments() {
 
   $("output").classList.remove("hidden");
 
-  const anchor = TURRETS[zone.turret];
+  // Use the real turret center for distance reference, but the block's inner corner
+  // (minX / maxY or minX / minY depending on which side) is naturally the closest
+  // valid sanctuary centre to the turret — because slots start at the block's corner.
+  const turret = TURRETS[zone.turret];
 
-  const triPool = makeSlots(zone.minX, zone.maxX, zone.minY, zone.maxY, anchor.x, anchor.y, step);
-  const overflowPool = makeSlots(zone.ominX, zone.omaxX, zone.ominY, zone.omaxY, anchor.x, anchor.y, step);
+  const triPool = makeSlots(zone.minX, zone.maxX, zone.minY, zone.maxY, turret.x, turret.y, step);
+  const overflowPool = makeSlots(zone.ominX, zone.omaxX, zone.ominY, zone.omaxY, turret.x, turret.y, step);
 
   function claimNearest(x, y) {
     let s = takeNearestFree(triPool, x, y);
@@ -582,16 +586,16 @@ function buildAssignments() {
   teams.forEach((t, ti) => {
     t.forEach(m => placementRows.push({
       name: m.name, teamLabel: "Castle " + (ti+1), role: m.role,
-      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
+      spot: m.spot || { x: turret.x, y: turret.y, d: 0 }, bs: m.bs, area: m.area || "—"
     }));
   });
   spareTeam.forEach(m => placementRows.push({
     name: m.name, teamLabel: opt === "B" ? "Hit squad" : "Spare", role: m.role,
-    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
+    spot: m.spot || { x: turret.x, y: turret.y, d: 0 }, bs: m.bs, area: m.area || "—"
   }));
   turretTeam.forEach(m => placementRows.push({
     name: m.name, teamLabel: "Turret", role: m.defenceTag ? "Turret / Defence" : "Turret",
-    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
+    spot: m.spot || { x: turret.x, y: turret.y, d: 0 }, bs: m.bs, area: m.area || "—"
   }));
 
   lastPlacements[opt] = placementRows;
@@ -607,7 +611,7 @@ function buildAssignments() {
       <div>Turret lead: <b>${escapeHtml(tl?.name || "—")}</b> <span class="role lead">Turret lead</span></div>
       ${caps}
       <div>${opt === "B" ? "Hit squad lead (Spare)" : "Spare team lead"}: <b>${escapeHtml(spareTeam[0]?.name || "—")}</b></div>
-      <div>Assigned turret: <b>${TURRETS[zone.turret].name} (${TURRETS[zone.turret].x},${TURRETS[zone.turret].y})</b></div>
+      <div>Assigned turret: <b>${turret.name} (${turret.x},${turret.y})</b> · nearest spot <b>${turret.edgeX},${turret.edgeY}</b></div>
       <div>Priority block (TRI): <span class="badge">${zone.minX}–${zone.maxX} × ${zone.minY}–${zone.maxY}</span></div>
       <div>Overflow block: <span class="badge">${zone.ominX}–${zone.omaxX} × ${zone.ominY}–${zone.omaxY}</span></div>
     `;
@@ -661,7 +665,7 @@ function buildAssignments() {
   store("kvkAttCollapsed", true);
   updateAttSummary();
 
-  status("Assignments built for Option " + opt + " (" + TURRETS[zone.turret].name + " turret).");
+  status("Assignments built for Option " + opt + " (" + turret.name + " turret).");
 }
 
 function copyPlacements(optLetter) {
