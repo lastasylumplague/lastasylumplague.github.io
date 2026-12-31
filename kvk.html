@@ -25,6 +25,7 @@
     font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);
     border-radius:8px;padding:7px 9px;outline:none;
   }
+  input[type=checkbox]{width:16px;height:16px;padding:0;accent-color:var(--accent);cursor:pointer}
   input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(95,220,210,.15)}
   button{cursor:pointer}
   button:hover:not(:disabled){border-color:var(--accent);background:#1a3238}
@@ -50,11 +51,21 @@
   td,th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;white-space:nowrap}
   th{color:var(--dim);font-weight:600}
   td.num{text-align:right;font-variant-numeric:tabular-nums}
-  select.att{width:auto;padding:3px 6px;font-size:12px}
   .tabs{display:flex;gap:6px;margin:10px 0}
   .tabs button{background:transparent;border:1px solid transparent;font-weight:700}
   .tabs button.on{background:var(--accent-2);border-color:var(--accent-2)}
   .hidden{display:none !important}
+  .help{
+    display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;
+    border-radius:50%;border:1px solid var(--dim);color:var(--dim);font-size:11px;
+    margin-left:4px;cursor:help;position:relative;font-weight:700;
+  }
+  .help:hover{color:var(--accent);border-color:var(--accent)}
+  label{display:inline-flex;align-items:center;gap:4px}
+  .zone-box{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:8px}
+  .zone-box label{display:flex;flex-direction:column;align-items:flex-start;gap:4px;font-size:12px;color:var(--dim)}
+  .zone-box input{width:100%}
+  .badge{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--line);font-size:11px;color:var(--accent);margin-left:6px}
   @media(max-width:760px){ body{padding:10px} }
 </style>
 </head>
@@ -65,39 +76,84 @@
 
 <div class="card" style="margin-top:14px">
   <div class="row">
-    <input id="pw" type="password" placeholder="Alliance password" autocomplete="off">
-    <button id="load" class="primary">Load TRI roster</button>
-    <button id="refresh" disabled>Refresh squads</button>
+    <input id="pw" type="password" placeholder="Alliance password" autocomplete="off"
+           title="Same alliance password used on the other TRI pages">
+    <button id="load" class="primary" title="Fetch the current TRI roster from the tracker API">Load TRI roster</button>
+    <button id="refresh" disabled title="Re-fetch squads for every loaded member (slow, uses API quota)">Refresh squads</button>
     <span id="status" style="margin-left:6px">Enter password and press Load.</span>
   </div>
   <div class="row" style="margin-top:10px">
-    <label>Caller <select id="caller"></select></label>
-    <label>Backup <select id="backup"></select></label>
-    <label>Turret lead <select id="turretLead"></select></label>
+    <label title="The person who calls the shots in KvK (when to switch Option A to B, when to hit)">
+      Caller <select id="caller"></select><span class="help">?</span>
+    </label>
+    <label title="Second in command if the caller is unavailable">
+      Backup <select id="backup"></select><span class="help">?</span>
+    </label>
+    <label title="Player responsible for West turret rally/defence">
+      Turret lead <select id="turretLead"></select><span class="help">?</span>
+    </label>
   </div>
   <div class="row" style="margin-top:10px">
-    <label>Min squad for castle (M) <input id="minCastle" type="number" value="18" style="width:70px"></label>
-    <label>Team size <input id="teamSize" type="number" value="20" style="width:60px"></label>
-    <label>Spare team size <input id="spareSize" type="number" value="5" style="width:60px"></label>
-    <label>Hit squad size <input id="hitSize" type="number" value="6" style="width:60px"></label>
-    <label>Defence cover size <input id="defSize" type="number" value="8" style="width:60px"></label>
-    <button id="build" class="primary">Build assignments</button>
+    <label title="Players below this best-squad Might go to spare/turret instead of a castle team">
+      Min squad for castle (M) <input id="minCastle" type="number" value="18" style="width:70px"><span class="help">?</span>
+    </label>
+    <label title="How many members each of the 4 castle rally teams should hold (including the captain)">
+      Team size <input id="teamSize" type="number" value="5" style="width:60px"><span class="help">?</span>
+    </label>
+    <label title="Size of the spare team — the next best players after the castle teams">
+      Spare team size <input id="spareSize" type="number" value="5" style="width:60px"><span class="help">?</span>
+    </label>
+    <label title="Size of the hit squad that targets enemy bases in Option B (War)">
+      Hit squad size <input id="hitSize" type="number" value="6" style="width:60px"><span class="help">?</span>
+    </label>
+    <label title="Size of the defence group that reinforces TRI members under attack in Option B">
+      Defence cover size <input id="defSize" type="number" value="8" style="width:60px"><span class="help">?</span>
+    </label>
+    <button id="build" class="primary" title="Generate the plan for the selected option">Build assignments</button>
   </div>
+
+  <h2 style="margin-top:16px">Zone layout <span class="help" title="Fixed Royal Castle and turrets never move. Your assigned zone changes every KvK — set it once here and it saves in this browser.">?</span></h2>
+  <div class="row">
+    <label title="Which turret your alliance is assigned to this KvK">
+      Target turret <select id="targetTurret">
+        <option value="W">West (493,502)</option>
+        <option value="N">North (510,502)</option>
+        <option value="S">South (493,498)</option>
+        <option value="E">East (510,498)</option>
+      </select><span class="help">?</span>
+    </label>
+    <label title="Tick if Option B should push strong players to the outer edge of your block">
+      <input id="edgeMode" type="checkbox"> Option B puts strong on outer edge
+    </label>
+    <button id="saveZone" title="Save zone settings to this browser">Save zone</button>
+  </div>
+  <div class="zone-box">
+    <label>Block min X <input id="bminx" type="number" value="491"></label>
+    <label>Block max X <input id="bmaxx" type="number" value="515"></label>
+    <label>Block min Y <input id="bminy" type="number" value="509"></label>
+    <label>Block max Y <input id="bmaxy" type="number" value="542"></label>
+  </div>
+  <small style="display:block;margin-top:6px">Example from the map: West zone block <b>491–515 × 509–542</b>. Royal Castle is always <b>500,500</b>.</small>
 </div>
 
 <div id="output" class="hidden">
   <div class="tabs">
-    <button data-opt="A" class="on">Option A · Peaceful</button>
-    <button data-opt="B">Option B · War</button>
+    <button data-opt="A" class="on" title="Peaceful KvK: castles and turrets only, no base hits">Option A · Peaceful</button>
+    <button data-opt="B" title="War KvK: adds hit squad, defence cover, seating and shield list">Option B · War</button>
   </div>
 
   <div id="optA">
     <h2>Roles</h2>
     <div class="card" id="rolesA"></div>
-    <h2>Teams</h2>
+    <h2>Teams &amp; placements</h2>
     <div class="grid" id="teamsA"></div>
-    <h2>Seating (closest to castle first)</h2>
-    <div class="card" id="seatingA"></div>
+    <h2>Placement table</h2>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <button id="copyA">Copy placements (Option A)</button>
+      </div>
+      <div style="overflow:auto" id="placementA"></div>
+    </div>
     <h2>Reinforcements</h2>
     <div class="card" id="reinforceA"></div>
     <h2>Rules</h2>
@@ -108,14 +164,19 @@
   <div id="optB" class="hidden">
     <h2>Roles</h2>
     <div class="card" id="rolesB"></div>
-    <h2>Teams</h2>
+    <h2>Teams &amp; placements</h2>
     <div class="grid" id="teamsB"></div>
     <h2>Hit squad</h2>
     <div class="card" id="hitB"></div>
     <h2>Defence cover</h2>
     <div class="card" id="defB"></div>
-    <h2>Seating (captains closest, strong on exposed edges, smaller inside)</h2>
-    <div class="card" id="seatingB"></div>
+    <h2>Placement table (Option B)</h2>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <button id="copyB">Copy placements (Option B)</button>
+      </div>
+      <div style="overflow:auto" id="placementB"></div>
+    </div>
     <h2>Shields / going offline</h2>
     <div class="card" id="shieldB"></div>
     <h2>Rules</h2>
@@ -130,10 +191,20 @@
 <script>
 const $ = id => document.getElementById(id);
 let members = [], squads = {}, attendance = {}, opt = "A";
+let zone = { turret: "W", minX: 491, maxX: 515, minY: 509, maxY: 542, edgeMode: false };
+let lastPlacements = { A: [], B: [] };
 
 const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
 squads = store("squads") || {};
 attendance = store("kvkAttendance") || {};
+zone = Object.assign(zone, store("kvkZone") || {});
+
+const TURRETS = {
+  W: { name: "West", x: 493, y: 502 },
+  N: { name: "North", x: 510, y: 502 },
+  S: { name: "South", x: 493, y: 498 },
+  E: { name: "East", x: 510, y: 498 }
+};
 
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
@@ -161,6 +232,25 @@ function bestSquad(uid) {
   return { power: Math.max(0, bestPow), tier: bestTier, squad: best };
 }
 
+function loadZoneUI() {
+  $("targetTurret").value = zone.turret || "W";
+  $("bminx").value = zone.minX ?? 491;
+  $("bmaxx").value = zone.maxX ?? 515;
+  $("bminy").value = zone.minY ?? 509;
+  $("bmaxy").value = zone.maxY ?? 542;
+  $("edgeMode").checked = !!zone.edgeMode;
+}
+
+function readZoneUI() {
+  zone.turret = $("targetTurret").value;
+  zone.minX = Number($("bminx").value) || 1;
+  zone.maxX = Number($("bmaxx").value) || 1000;
+  zone.minY = Number($("bminy").value) || 1;
+  zone.maxY = Number($("bmaxy").value) || 1000;
+  zone.edgeMode = $("edgeMode").checked;
+  store("kvkZone", zone);
+}
+
 function loadRoster() {
   status("Loading roster…");
   const pw = $("pw").value.trim();
@@ -178,7 +268,7 @@ function loadRoster() {
     $("refresh").disabled = false;
     $("build").disabled = false;
     fillRoleSelects();
-    for (const m of members) if (!attendance[m.uid]) attendance[m.uid] = "unconfirmed";
+    for (const m of members) if (attendance[m.uid] === undefined) attendance[m.uid] = false;
     renderAttendanceTable();
   }).catch(e => status(e.message));
 }
@@ -222,44 +312,98 @@ function renderAttendanceTable() {
   }
   const rows = [...members].sort((a,b) => a.name.localeCompare(b.name)).map(m => {
     const bs = bestSquad(m.uid);
+    const checked = attendance[m.uid] === true;
     return `<tr>
       <td>${escapeHtml(m.name)}</td>
       <td class="num">${m.power ? mil(m.power) : "?"}</td>
       <td class="num">${bs.power ? mil(bs.power) : "?"}</td>
-      <td class="num">${bs.tier || "?"}</td>
-      <td><select class="att" data-uid="${m.uid}">
-        ${["yes","unconfirmed","no"].map(v => `<option value="${v}" ${attendance[m.uid]===v?"selected":""}>${v}</option>`).join("")}
-      </select></td>
+      <td class="num">${bs.tier ? "T" + bs.tier : "?"}</td>
+      <td style="text-align:center">
+        <input type="checkbox" class="att" data-uid="${m.uid}" ${checked ? "checked" : ""}
+               title="Tick if this member is attending KvK">
+      </td>
     </tr>`;
   }).join("");
-  attendanceTableHost.innerHTML = `<h2 style="margin:0 0 8px">Attendance</h2>
+  attendanceTableHost.innerHTML = `<h2 style="margin:0 0 8px">Attendance <span class="help" title="Tick the members who are confirmed attending. Unticked members are left out of teams and go to the shield list in Option B.">?</span></h2>
     <div style="overflow:auto"><table>
-      <tr><th>Name</th><th class="num">Might</th><th class="num">Best squad</th><th class="num">Top tier</th><th>Attending?</th></tr>
+      <tr><th>Name</th><th class="num">Might</th><th class="num">Best squad</th><th class="num">Top tier</th><th style="text-align:center">Attending?</th></tr>
       ${rows}
     </table></div>`;
-  attendanceTableHost.querySelectorAll("select.att").forEach(sel => {
-    sel.onchange = () => {
-      attendance[sel.dataset.uid] = sel.value;
+  attendanceTableHost.querySelectorAll("input.att").forEach(cb => {
+    cb.onchange = () => {
+      attendance[cb.dataset.uid] = cb.checked;
       store("kvkAttendance", attendance);
     };
   });
 }
 
+// Generate spots inside [minX..maxX, minY..maxY], starting nearest to anchor, grid step 2
+function makeSlots(minX, maxX, minY, maxY, anchorX, anchorY, count) {
+  const slots = [];
+  for (let x = minX; x <= maxX; x += 2) {
+    for (let y = minY; y <= maxY; y += 2) {
+      slots.push({ x, y, d: Math.hypot(x - anchorX, y - anchorY) });
+    }
+  }
+  slots.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
+  return slots.slice(0, count);
+}
+
+function assignPlacements(list, anchor, useOuterEdge) {
+  const minX = Math.min(zone.minX, zone.maxX), maxX = Math.max(zone.minX, zone.maxX);
+  const minY = Math.min(zone.minY, zone.maxY), maxY = Math.max(zone.minY, zone.maxY);
+  const slots = makeSlots(minX, maxX, minY, maxY, anchor.x, anchor.y, list.length * 2 + 10);
+  if (useOuterEdge && zone.edgeMode && list.length > 1) {
+    // Strongest get outer slots, weaker get inner slots
+    const sortedByPower = [...list].sort((a,b) => b.bs.power - a.bs.power);
+    const n = list.length;
+    const half = Math.floor(slots.length / 2);
+    const inner = slots.slice(0, half);
+    const outer = slots.slice(half).sort((a,b) => b.d - a.d); // furthest first
+    sortedByPower.forEach((m, i) => {
+      if (i < Math.ceil(n / 2)) m.spot = outer[i] || slots[i];
+      else m.spot = inner[n - 1 - i] || inner[i - Math.ceil(n / 2)];
+    });
+  } else {
+    // Captains first (closest), then fillers outward
+    list.forEach((m, i) => { m.spot = slots[i] || { x: anchor.x, y: anchor.y, d: 0 }; });
+  }
+  return list;
+}
+
+function buildPlacementTable(rows, targetId) {
+  const html = `<table>
+    <tr><th>Name</th><th>Team / role</th><th class="num">Spot</th><th class="num">Dist</th><th class="num">Squad</th><th class="num">Tier</th></tr>
+    ${rows.map(r => `<tr>
+      <td>${escapeHtml(r.name)}</td>
+      <td>${escapeHtml(r.teamLabel)} <span class="role ${r.role.toLowerCase().includes("captain") ? "captain" : ""}">${escapeHtml(r.role)}</span></td>
+      <td class="num">${r.spot.x},${r.spot.y}</td>
+      <td class="num">${Math.round(r.spot.d)}</td>
+      <td class="num">${mil(r.bs.power)}</td>
+      <td class="num">T${r.bs.tier}</td>
+    </tr>`).join("")}
+  </table>`;
+  $(targetId).innerHTML = html;
+}
+
 function buildAssignments() {
   if (!members.length) return status("Load roster first.");
+  readZoneUI();
   const minCastle = (Number($("minCastle").value) || 18) * 1e6;
-  const teamSize = Math.max(1, Number($("teamSize").value) || 20);
+  const teamSize = Math.max(1, Number($("teamSize").value) || 5);
   const spareSize = Math.max(1, Number($("spareSize").value) || 5);
   const hitSize = Math.max(0, Number($("hitSize").value) || 6);
   const defSize = Math.max(0, Number($("defSize").value) || 8);
 
   const enriched = members.map(m => {
     const bs = bestSquad(m.uid);
-    return { ...m, bs, att: attendance[m.uid] || "unconfirmed" };
+    return { ...m, bs, att: attendance[m.uid] === true };
   });
-  const attending = enriched.filter(m => m.att !== "no");
+  const attending = enriched.filter(m => m.att);
   const sorted = [...attending].sort((a,b) =>
-    (b.bs.power - a.bs.power) || (b.bs.tier - a.bs.tier) || (b.power - a.power));
+    (b.bs.tier - a.bs.tier) ||
+    (b.bs.power - a.bs.power) ||
+    (b.power - a.power));
 
   const callerId = $("caller").value;
   const backupId = $("backup").value;
@@ -267,7 +411,8 @@ function buildAssignments() {
 
   const castleEligible = sorted.filter(m => m.bs.power >= minCastle);
   const captains = castleEligible.slice(0, 4);
-  const fillers = castleEligible.slice(4, 4 + 4 * (teamSize - 1));
+  const fillersNeeded = Math.max(0, 4 * (teamSize - 1));
+  const fillers = castleEligible.slice(4, 4 + fillersNeeded);
 
   const teams = [[],[],[],[]];
   captains.forEach((c, i) => teams[i].push({ ...c, role: "Captain" }));
@@ -301,9 +446,43 @@ function buildAssignments() {
             .map(m => ({ ...m, role: "Defence" }))
     : [];
 
-  const shieldList = enriched.filter(m => m.att !== "yes" || (opt === "B" && !m.bs.power));
+  const shieldList = enriched.filter(m => !m.att || (opt === "B" && !m.bs.power));
 
   $("output").classList.remove("hidden");
+
+  // Target anchor: if turret chosen, place near that turret; castle teams anchored near Royal Castle edge toward turret
+  const anchor = TURRETS[zone.turret];
+  const allCastle = [...teams.flat(), ...spareTeam];
+
+  // Assign spots inside zone block for each group
+  const placementRows = [];
+  teams.forEach((t, ti) => {
+    assignPlacements(t, anchor, opt === "B");
+    t.forEach(m => placementRows.push({
+      name: m.name, teamLabel: "Castle " + (ti+1), role: m.role,
+      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+    }));
+  });
+  assignPlacements(spareTeam, anchor, opt === "B");
+  spareTeam.forEach(m => placementRows.push({
+    name: m.name, teamLabel: "Spare", role: m.role,
+    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+  }));
+
+  if (opt === "B") {
+    assignPlacements(hitSquad, anchor, false);
+    hitSquad.forEach(m => placementRows.push({
+      name: m.name, teamLabel: "Hit squad", role: m.role,
+      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+    }));
+    assignPlacements(defCover, anchor, false);
+    defCover.forEach(m => placementRows.push({
+      name: m.name, teamLabel: "Defence", role: m.role,
+      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+    }));
+  }
+
+  lastPlacements[opt] = placementRows;
 
   const roleHtml = () => {
     const c = members.find(m => m.uid === callerId);
@@ -316,20 +495,37 @@ function buildAssignments() {
       <div>Turret lead: <b>${escapeHtml(tl?.name || "—")}</b> <span class="role lead">Turret lead</span></div>
       ${caps}
       <div>Spare team lead: <b>${escapeHtml(spareTeam[0]?.name || "—")}</b></div>
+      <div>Assigned turret: <b>${TURRETS[zone.turret].name} (${TURRETS[zone.turret].x},${TURRETS[zone.turret].y})</b></div>
+      <div>Zone block: <span class="badge">${zone.minX}–${zone.maxX} × ${zone.minY}–${zone.maxY}</span></div>
     `;
   };
 
   const teamCard = (title, list) => {
-    const items = list.map(m => `<li>${escapeHtml(m.name)}<span class="role ${m.role.toLowerCase().includes("captain") ? "captain" : ""}">${m.role}</span><span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></li>`).join("");
+    const items = list.map(m => `<li>${escapeHtml(m.name)}<span class="role ${m.role.toLowerCase().includes("captain") ? "captain" : ""}">${m.role}</span><span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></li>`).join("");
     return `<div class="team"><h3>${title}<span class="count">${list.length}</span></h3><ol>${items}</ol></div>`;
   };
 
   const teamsHtml = teams.map((t, i) => teamCard(`Castle team ${i+1}`, t)).join("")
-    + teamCard("Spare team (next 5)", spareTeam)
-    + teamCard("West turret", turretTeam);
+    + teamCard(`Spare team (${spareTeam.length})`, spareTeam)
+    + teamCard("Rest / turret", turretTeam);
 
-  const seatingList = [...captains, ...fillers, ...sorted.filter(m => !castleEligible.some(c => c.uid === m.uid))]
-    .map((m, i) => `<div>${i+1}. ${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)}</span></div>`).join("");
+  $("rolesA").innerHTML = roleHtml();
+  $("teamsA").innerHTML = teamsHtml;
+  $("placementA").innerHTML = buildPlacementTable(placementRows, "placementA");
+
+  $("rolesB").innerHTML = roleHtml();
+  $("teamsB").innerHTML = teamsHtml;
+  $("hitB").innerHTML = hitSquad.length
+    ? hitSquad.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></div>`).join("")
+    : "<small>No hit squad (Option A or not enough players).</small>";
+  $("defB").innerHTML = defCover.length
+    ? defCover.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></div>`).join("")
+    : "<small>No defence cover assigned.</small>";
+  $("placementB").innerHTML = buildPlacementTable(placementRows, "placementB");
+
+  $("shieldB").innerHTML = shieldList.length
+    ? shieldList.map(m => `<div>${escapeHtml(m.name)} — ${!m.att ? "not attending" : "no squad data"} <span class="role backup">Shield</span></div>`).join("")
+    : "<small>No players need shields.</small>";
 
   const reinforcementBuckets = () => {
     const spareStrong = [...spareTeam, ...turretTeam].sort((a,b) => b.bs.power - a.bs.power);
@@ -338,35 +534,16 @@ function buildAssignments() {
     return `<div>Castle reinforcement: ${castleBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
             <div style="margin-top:6px">Turret reinforcement: ${turretBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>`;
   };
-
-  $("rolesA").innerHTML = roleHtml();
-  $("teamsA").innerHTML = teamsHtml;
-  $("seatingA").innerHTML = seatingList;
   $("reinforceA").innerHTML = reinforcementBuckets();
 
-  $("rolesB").innerHTML = roleHtml();
-  $("teamsB").innerHTML = teamsHtml;
-  $("hitB").innerHTML = hitSquad.length
-    ? hitSquad.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></div>`).join("")
-    : "<small>No hit squad (Option A or not enough players).</small>";
-  $("defB").innerHTML = defCover.length
-    ? defCover.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></div>`).join("")
-    : "<small>No defence cover assigned.</small>";
+  status("Assignments built for Option " + opt + " (" + TURRETS[zone.turret].name + " turret).");
+}
 
-  const edgeCount = Math.max(4, Math.ceil(sorted.length * 0.35));
-  const sortedForB = [...sorted].sort((a,b) => b.bs.power - a.bs.power);
-  const edges = sortedForB.slice(0, edgeCount);
-  const inside = sortedForB.slice(edgeCount);
-  $("seatingB").innerHTML =
-    `<div><b>Captains (closest):</b> ${captains.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
-     <div style="margin-top:6px"><b>Exposed edges (strong):</b> ${edges.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
-     <div style="margin-top:6px"><b>Inside (smaller):</b> ${inside.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>`;
-
-  $("shieldB").innerHTML = shieldList.length
-    ? shieldList.map(m => `<div>${escapeHtml(m.name)} — ${m.att === "no" ? "not attending" : m.att === "unconfirmed" ? "unconfirmed" : "no squad data"} <span class="role backup">Shield</span></div>`).join("")
-    : "<small>No players need shields.</small>";
-
-  status("Assignments built for Option " + opt + ".");
+function copyPlacements(optLetter) {
+  const rows = lastPlacements[optLetter] || [];
+  const text = rows.map(r => `${r.name} — ${r.spot.x},${r.spot.y} (${r.teamLabel} ${r.role})`).join("\n");
+  navigator.clipboard.writeText(text);
+  status("Copied Option " + optLetter + " placements.");
 }
 
 function switchOpt() {
@@ -382,6 +559,10 @@ $("pw").value = localStorage.getItem("key") || "";
 $("load").onclick = loadRoster;
 $("refresh").onclick = refreshSquads;
 $("build").onclick = buildAssignments;
+$("saveZone").onclick = () => { readZoneUI(); status("Zone saved."); };
+$("copyA").onclick = () => copyPlacements("A");
+$("copyB").onclick = () => copyPlacements("B");
+loadZoneUI();
 </script>
 </body>
 </html>
