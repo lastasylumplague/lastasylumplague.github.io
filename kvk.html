@@ -142,7 +142,7 @@
     <label>Overflow min Y <input id="ominy" type="number" value="524"></label>
     <label>Overflow max Y <input id="omaxy" type="number" value="539"></label>
   </div>
-  <small style="display:block;margin-top:6px">Spots are generated on a 3-tile sanctuary grid inside your TRI block and overflow block, aligned to the block edge nearest the selected turret.</small>
+  <small style="display:block;margin-top:6px">Valid sanctuary centres are the 32 ring spots around the castle/turrets plus 3-tile-spaced rows extending outward from them inside your block.</small>
 </div>
 
 <div id="attendanceHost" class="card hidden" style="margin-top:12px">
@@ -224,6 +224,15 @@ squads = store("squads") || {};
 attendance = store("kvkAttendance") || {};
 zone = Object.assign(zone, store("kvkZone") || {});
 attCollapsed = store("kvkAttCollapsed") === true;
+
+// The 32 legal sanctuary centres around the Royal Castle and four turrets.
+const RING_SPOTS = [
+  [491,512],[494,512],[497,512],[500,512],[503,512],[506,512],[509,512],[512,512],
+  [512,509],[512,506],[512,503],[512,500],[512,497],[512,494],[512,491],
+  [512,488],[509,488],[506,488],[503,488],[500,488],[497,488],[494,488],[491,488],[488,488],
+  [488,491],[488,494],[488,497],[488,500],[488,503],[488,506],[488,509],[488,512]
+];
+const RING_SET = new Set(RING_SPOTS.map(([x,y]) => x + "," + y));
 
 const TURRETS = {
   W: { name: "West", x: 493, y: 502 },
@@ -381,30 +390,38 @@ function renderAttendanceTable() {
   updateAttSummary();
 }
 
+// Generate valid sanctuary slots inside a rectangle.
+// Rule: a slot is valid if it's on the ring OR aligned to a ring row/column stepping outward in 3s
+// so the 3x3 sanctuaries tile with no gaps and never intrude into the turret box gap.
 function buildPool(minX, maxX, minY, maxY, anchorX, anchorY) {
   const loX = Math.min(minX, maxX), hiX = Math.max(minX, maxX);
   const loY = Math.min(minY, maxY), hiY = Math.max(minY, maxY);
-  const step = 3;
-
-  const startX = anchorX <= loX ? loX : (anchorX >= hiX ? hiX : Math.round((anchorX - loX) / step) * step + loX);
-  const startY = anchorY <= loY ? loY : (anchorY >= hiY ? hiY : Math.round((anchorY - loY) / step) * step + loY);
-
-  const xs = [], ys = [];
-  for (let x = startX; x <= hiX; x += step) xs.push(x);
-  if (startX > loX) for (let x = startX - step; x >= loX; x -= step) xs.push(x);
-  for (let y = startY; y <= hiY; y += step) ys.push(y);
-  if (startY > loY) for (let y = startY - step; y >= loY; y -= step) ys.push(y);
-
   const slots = [];
   const seen = new Set();
-  for (const x of xs) {
-    for (const y of ys) {
-      const key = x + "," + y;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      slots.push({ x, y, d: Math.hypot(x - anchorX, y - anchorY), used: false });
+
+  function add(x, y) {
+    if (x < loX || x > hiX || y < loY || y > hiY) return;
+    const key = x + "," + y;
+    if (seen.has(key)) return;
+    seen.add(key);
+    slots.push({ x, y, d: Math.hypot(x - anchorX, y - anchorY), used: false });
+  }
+
+  // 1. Include any legal ring spot inside the block
+  for (const [x, y] of RING_SPOTS) add(x, y);
+
+  // 2. Extend outward on the exact same 3-tile grid anchored to ring rows/columns.
+  // For West block example (491-515, 512-542): ring row y=512 anchors y=515,518,...,542;
+  // ring columns x=491,494,497,500,503,506,509,512 anchor x outward into the block.
+  for (const [rx, ry] of RING_SPOTS) {
+    for (let k = 1; k <= 30; k++) {
+      add(rx, ry + 3 * k);
+      add(rx, ry - 3 * k);
+      add(rx + 3 * k, ry);
+      add(rx - 3 * k, ry);
     }
   }
+
   slots.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
   return slots;
 }
