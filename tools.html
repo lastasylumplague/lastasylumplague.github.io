@@ -18,8 +18,6 @@
   a{color:var(--accent);text-decoration:none}
   a:hover{text-decoration:underline}
   .bar,.nav{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
-  .bar > input, .bar > select{flex:1 1 auto;width:auto;min-width:120px}
-  .bar > button{flex:0 0 auto;width:auto;white-space:nowrap}
   .nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}
   input,select,button{
     font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);
@@ -29,24 +27,31 @@
   button{cursor:pointer;transition:background .15s,border-color .15s}
   button:hover:not(:disabled){border-color:var(--accent);background:#1a3238}
   button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--accent-2);border-color:var(--accent-2);font-weight:600}
+  button.primary:hover:not(:disabled){background:#0d858a}
   .nav button{background:transparent;border:1px solid transparent;padding:7px 12px;font-weight:600}
   .nav button.on{background:var(--accent-2);border-color:var(--accent-2)}
   .scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
   table{border-collapse:collapse;width:100%;font-size:13px}
-  td,th{border-bottom:1px solid var(--line);padding:7px 9px;text-align:left;white-space:nowrap}
-  tr:last-child td{border-bottom:0}
+  td,th{border-bottom:1px solid var(--line);padding:7px 9px;text-align:center;white-space:nowrap}
   th{cursor:pointer;color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--panel)}
   th:hover{color:var(--ink)}
   tbody tr:hover{background:#16292e}
-  .bad{color:var(--warn)} .ok{color:var(--ok)}
+  .bad{color:var(--warn)} .ok{color:var(--ok)} .warn{color:#eab308}
   small{color:var(--dim)}
   section{display:none;margin-top:12px}
   section.on{display:block}
   #status{display:inline-block;margin-left:6px}
+  .note{
+    background:var(--panel-2);border-left:3px solid var(--accent);
+    padding:8px 12px;border-radius:6px;margin:8px 0;font-size:13px;
+  }
+  .note.warn{border-left-color:var(--warn)}
+  .note.yellow{border-left-color:#eab308}
 </style>
 </head>
 <body>
-<a href="index.html">← Back to map</a>
+<a href="index.html">← Back to map</a> · <a href="battle.html">Battle predictor</a> · <a href="kvk.html">KvK assignments</a>
 <div class="bar">
   <input id="pw" type="password" placeholder="Alliance password">
   <button id="load" class="primary">Load TRI</button>
@@ -67,7 +72,9 @@
     Level <select id="level"></select>
     Need <input id="need" type="number" value="100" style="width:70px"> % of enemy Might
   </div>
-  <small>Compares each member's best squad with the enemy Might. A rough rule, not a game formula.</small>
+  <div id="siegeMeta" class="note"></div>
+  <div id="siegeMutation" class="note yellow" hidden></div>
+  <small>Player must have Sanctuary level ≥ the required Territory level AND best squad ≥ Need% of Enemy Might.</small>
   <div class="scroll" id="siegeT" style="margin-top:10px"></div>
 </section>
 
@@ -91,7 +98,27 @@
 <script src="config.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const SIEGE = [2.4,3.3,4.2,6.1,8,11.5,14,17.4,20.2,24.5];
+
+// Difficulty table: [Territory level required, Enemy Might]
+const DIFFICULTY = [
+  null,
+  { lv: 13, might: 2.4e6 },
+  { lv: 16, might: 3.3e6 },
+  { lv: 16, might: 4.2e6 },
+  { lv: 17, might: 6.1e6 },
+  { lv: 19, might: 8.0e6 },
+  { lv: 21, might: 11.5e6 },
+  { lv: 23, might: 14.0e6 },
+  { lv: 25, might: 17.4e6 },
+  { lv: 26, might: 20.2e6 },
+  { lv: 27, might: 24.5e6 }
+];
+
+const MUTATION_TEXT_9_10 =
+  "Mutation (levels 9–10): participate in garrison defence and succeed to claim rewards from Wardens.\n" +
+  "Normal — Warden: At Wave 4/8/12/16/20, 20% of troops (max 8) transform into a Warden and attack.\n" +
+  "Advanced — Rabid Warden: When Warden launches an attack, 30% chance (max 3) to transform into a Rabid Warden with enhanced rewards.";
+
 let members = [], teams = {};
 const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
 let squads = store("squads") || {}, avail = store("avail") || {};
@@ -150,7 +177,13 @@ async function load() {
   status("Loading roster…");
   try {
     const d = await get("/v1/alliances/325/TRI", $("pw").value);
-    members = (d.members || d.alliance?.members || []).map(m => ({ ...m, uid: String(m.uid) }));
+    members = (d.members || d.alliance?.members || []).map(m => ({
+      ...m, uid: String(m.uid),
+      name: m.name || m.nick || "?",
+      power: Number(m.power) || 0,
+      level: Number(m.level ?? m.lv ?? 0),
+      kills: Number(m.kills) || 0,
+    }));
     localStorage.setItem("key", $("pw").value);
     status(members.length + " members loaded. Press Refresh squads to update squads.");
     render();
@@ -178,26 +211,51 @@ async function refresh() {
 function render() {
   table("rosterT", ["Name","Level","Might","Best squad","Top troop tier","Shield","Coords","Squad seen"],
     members.map(m => { const i = info(m.uid); return [
-      m.name, m.level ?? m.lv, num(m.power), i.best ? num(i.best) : "?", i.tier,
+      m.name, m.level, num(m.power), i.best ? num(i.best) : "?", i.tier,
       m.shielding == null ? "?" : Number(m.shielding) ? "Yes" : "No",
       m.x + "," + m.y, { t: when(i.seen), v: i.seen }]; }));
   siege(); elixir();
 }
 
 function siege() {
-  const enemy = SIEGE[$("level").value - 1] * 1e6, line = enemy * (Number($("need").value) || 100) / 100;
+  const diff = Number($("level").value) || 1;
+  const def = DIFFICULTY[diff];
+  const need = Number($("need").value) || 100;
+  const line = def.might * need / 100;
+
+  $("siegeMeta").innerHTML =
+    `Difficulty <b>${diff}</b> · Territory level required <b>${def.lv}</b> · Enemy Might <b>${mil(def.might)}</b> · line <b>${mil(line)}</b> (${need}%)`;
+
+  const mut = $("siegeMutation");
+  if (diff >= 9) {
+    mut.hidden = false;
+    mut.textContent = MUTATION_TEXT_9_10;
+  } else {
+    mut.hidden = true;
+  }
+
   const list = members.map(m => ({ m, ...info(m.uid) }));
+  // Spare helpers: 2nd/3rd squads that still clear the line, from players who qualify on sanctuary level
   const spare = [];
-  for (const p of [...list].sort((a, b) => b.best - a.best))
+  for (const p of [...list].sort((a, b) => b.best - a.best)) {
+    if ((p.m.level || 0) < def.lv) continue;
     if (p.best >= line) p.powers.slice(1, 3).forEach(v => { if (v >= line) spare.push({ name: p.m.name, v }); });
+  }
+
   const rows = list.sort((a, b) => a.best - b.best).map(p => {
-    if (!p.best) return [p.m.name, num(p.m.power), "?", { t: "No squad data", v: 1 }, ""];
-    if (p.best >= line) return [p.m.name, num(p.m.power), num(p.best), { t: "OK", c: "ok", v: 2 }, ""];
+    const lvlOk = (p.m.level || 0) >= def.lv;
+    if (!lvlOk) {
+      return [p.m.name, p.m.level, num(p.m.power), p.best ? num(p.best) : "?",
+        { t: "Level too low (need " + def.lv + ")", c: "bad", v: 0 }, ""];
+    }
+    if (!p.best) return [p.m.name, p.m.level, num(p.m.power), "?", { t: "No squad data", v: 1 }, ""];
+    if (p.best >= line) return [p.m.name, p.m.level, num(p.m.power), num(p.best), { t: "OK", c: "ok", v: 2 }, ""];
     const h = spare.shift();
-    return [p.m.name, num(p.m.power), num(p.best), { t: "Needs help", c: "bad", v: 0 },
+    return [p.m.name, p.m.level, num(p.m.power), num(p.best), { t: "Needs help", c: "bad", v: 0 },
             h ? h.name + " (" + mil(h.v) + ")" : "None spare"];
   });
-  table("siegeT", ["Name","Might","Best squad","Status","Suggested helper"], rows);
+
+  table("siegeT", ["Name","Sanctuary","Might","Best squad","Status","Suggested helper"], rows);
 }
 
 function pick(options, value, onchange) {
@@ -281,7 +339,12 @@ async function history() {
   } catch (e) { status(e.message); }
 }
 
-SIEGE.forEach((v, i) => $("level").add(new Option((i + 1) + " (" + v + "M)", i + 1)));
+DIFFICULTY.forEach((d, i) => {
+  if (!d) return;
+  $("level").add(new Option(`${i} — Lv ${d.lv} · ${mil(d.might)}`, i));
+});
+$("level").value = "1";
+
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
   b.classList.add("on"); $(b.dataset.t).classList.add("on");
