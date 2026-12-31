@@ -172,7 +172,7 @@
       </div>
       <div style="overflow:auto" id="placementA"></div>
     </div>
-    <h2>Reinforcements</h2>
+    <h2>Backup if ported/offline</h2>
     <div class="card" id="reinforceA"></div>
     <h2>Rules</h2>
     <div class="rule">Castle and turrets only. No base or sanctuary hits.</div>
@@ -195,6 +195,8 @@
       </div>
       <div style="overflow:auto" id="placementB"></div>
     </div>
+    <h2>Backup if killed</h2>
+    <div class="card" id="reinforceB"></div>
     <h2>Shields / going offline</h2>
     <div class="card" id="shieldB"></div>
     <h2>Rules</h2>
@@ -492,21 +494,17 @@ function buildAssignments() {
   }
 
   const castleUids = new Set(teams.flat().map(m => m.uid));
-  // Spare team: in Option B it doubles as the Hit squad
   const spareRole = opt === "B" ? "Hit squad" : "Spare";
   const spareTeam = sorted.filter(m => !castleUids.has(m.uid)).slice(0, spareSize).map(m => ({ ...m, role: spareRole }));
   const spareUids = new Set(spareTeam.map(m => m.uid));
 
-  // Turret team: everyone else
   const turretTeam = sorted.filter(m => !castleUids.has(m.uid) && !spareUids.has(m.uid)).map(m => ({ ...m, role: "Turret" }));
 
-  // Option B defence cover: strongest subset of turret team tagged as Defence (still in turret team)
   let defCover = [];
   if (opt === "B" && defSize > 0) {
     defCover = [...turretTeam].sort((a,b) => b.bs.power - a.bs.power).slice(0, defSize);
     defCover.forEach(m => { m.defenceTag = true; });
   }
-  const defUids = new Set(defCover.map(m => m.uid));
 
   const shieldList = enriched.filter(m => !m.att || (opt === "B" && !m.bs.power));
 
@@ -533,7 +531,6 @@ function buildAssignments() {
     return s;
   }
 
-  // 1. Captains take the 4 closest slots to the turret anchor in the TRI block
   teams.forEach((t) => {
     const cap = t[0];
     if (!cap) return;
@@ -542,7 +539,6 @@ function buildAssignments() {
     cap.area = triPool.includes(spot) ? "TRI" : "Overflow";
   });
 
-  // 2. Each team's fillers pack nearest to THEIR OWN captain's spot
   teams.forEach((t) => {
     const cap = t[0];
     if (!cap || !cap.spot) return;
@@ -566,7 +562,6 @@ function buildAssignments() {
     }
   });
 
-  // 3. Spare / Hit squad next
   const triMid = {
     x: Math.round((Math.min(zone.minX, zone.maxX) + Math.max(zone.minX, zone.maxX)) / 2),
     y: Math.round((Math.min(zone.minY, zone.maxY) + Math.max(zone.minY, zone.maxY)) / 2)
@@ -577,7 +572,6 @@ function buildAssignments() {
     m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
   });
 
-  // 4. Turret team takes remaining slots
   turretTeam.forEach(m => {
     const s = claimNext();
     m.spot = s;
@@ -651,14 +645,17 @@ function buildAssignments() {
     ? shieldList.map(m => `<div>${escapeHtml(m.name)} — ${!m.att ? "not attending" : "no squad data"} <span class="role backup">Shield</span></div>`).join("")
     : "<small>No players need shields.</small>";
 
-  const reinforcementBuckets = () => {
+  const reinforcementHtml = (label) => {
     const spareStrong = [...spareTeam, ...turretTeam].sort((a,b) => b.bs.power - a.bs.power);
     const castleBucket = spareStrong.slice(0, Math.ceil(spareStrong.length * 0.6));
     const turretBucket = spareStrong.slice(castleBucket.length);
-    return `<div>Castle reinforcement: ${castleBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
-            <div style="margin-top:6px">Turret reinforcement: ${turretBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>`;
+    return `<small style="display:block;margin-bottom:8px">Everyone below is already assigned in a team — these are just fallback buckets.</small>
+            <div><b>${label} — Castle:</b> ${castleBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>
+            <div style="margin-top:6px"><b>${label} — Turret:</b> ${turretBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>`;
   };
-  $("reinforceA").innerHTML = reinforcementBuckets();
+
+  $("reinforceA").innerHTML = reinforcementHtml("If ported/offline");
+  $("reinforceB").innerHTML = reinforcementHtml("If killed");
 
   attCollapsed = true;
   store("kvkAttCollapsed", true);
