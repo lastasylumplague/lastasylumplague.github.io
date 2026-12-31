@@ -111,6 +111,9 @@
     <label title="Size of the defence group that reinforces TRI members under attack in Option B">
       Defence cover size <input id="defSize" type="number" value="8" style="width:60px"><span class="help">?</span>
     </label>
+    <label title="Spacing between assigned spots inside your zone block">
+      Spot step <input id="spotStep" type="number" value="4" min="1" max="10" style="width:55px"><span class="help">?</span>
+    </label>
     <button id="build" class="primary" title="Generate the plan for the selected option">Build assignments</button>
   </div>
 
@@ -124,18 +127,22 @@
         <option value="E">East (510,498)</option>
       </select><span class="help">?</span>
     </label>
-    <label title="Tick if Option B should push strong players to the outer edge of your block">
+    <label title="Tick if Option B should push strong players to the outer edge of their team cluster">
       <input id="edgeMode" type="checkbox"> Option B puts strong on outer edge
     </label>
     <button id="saveZone" title="Save zone settings to this browser">Save zone</button>
   </div>
   <div class="zone-box">
-    <label>Block min X <input id="bminx" type="number" value="491"></label>
-    <label>Block max X <input id="bmaxx" type="number" value="515"></label>
-    <label>Block min Y <input id="bminy" type="number" value="509"></label>
-    <label>Block max Y <input id="bmaxy" type="number" value="542"></label>
+    <label>TRI block min X <input id="bminx" type="number" value="491"></label>
+    <label>TRI block max X <input id="bmaxx" type="number" value="515"></label>
+    <label>TRI block min Y <input id="bminy" type="number" value="509"></label>
+    <label>TRI block max Y <input id="bmaxy" type="number" value="542"></label>
+    <label>Overflow min X <input id="ominx" type="number" value="533"></label>
+    <label>Overflow max X <input id="omaxx" type="number" value="548"></label>
+    <label>Overflow min Y <input id="ominy" type="number" value="524"></label>
+    <label>Overflow max Y <input id="omaxy" type="number" value="539"></label>
   </div>
-  <small style="display:block;margin-top:6px">Example from the map: West zone block <b>491–515 × 509–542</b>. Royal Castle is always <b>500,500</b>.</small>
+  <small style="display:block;margin-top:6px">Castle teams 1–4 + spare always go into the <b>TRI block</b> first. Overflow/shared space is used only if the TRI block runs out or for the rest/turret group.</small>
 </div>
 
 <div id="attendanceHost" class="card hidden" style="margin-top:12px">
@@ -201,7 +208,12 @@
 <script>
 const $ = id => document.getElementById(id);
 let members = [], squads = {}, attendance = {}, opt = "A";
-let zone = { turret: "W", minX: 491, maxX: 515, minY: 509, maxY: 542, edgeMode: false };
+let zone = {
+  turret: "W",
+  minX: 491, maxX: 515, minY: 509, maxY: 542,
+  ominX: 533, omaxX: 548, ominY: 524, omaxY: 539,
+  edgeMode: false, spotStep: 4
+};
 let lastPlacements = { A: [], B: [] };
 let attCollapsed = false;
 
@@ -250,7 +262,12 @@ function loadZoneUI() {
   $("bmaxx").value = zone.maxX ?? 515;
   $("bminy").value = zone.minY ?? 509;
   $("bmaxy").value = zone.maxY ?? 542;
+  $("ominx").value = zone.ominX ?? 533;
+  $("omaxx").value = zone.omaxX ?? 548;
+  $("ominy").value = zone.ominY ?? 524;
+  $("omaxy").value = zone.omaxY ?? 539;
   $("edgeMode").checked = !!zone.edgeMode;
+  $("spotStep").value = zone.spotStep ?? 4;
 }
 
 function readZoneUI() {
@@ -259,7 +276,12 @@ function readZoneUI() {
   zone.maxX = Number($("bmaxx").value) || 1000;
   zone.minY = Number($("bminy").value) || 1;
   zone.maxY = Number($("bmaxy").value) || 1000;
+  zone.ominX = Number($("ominx").value) || zone.maxX;
+  zone.omaxX = Number($("omaxx").value) || zone.maxX + 15;
+  zone.ominY = Number($("ominy").value) || zone.minY;
+  zone.omaxY = Number($("omaxy").value) || zone.minY + 15;
   zone.edgeMode = $("edgeMode").checked;
+  zone.spotStep = Math.max(1, Number($("spotStep").value) || 4);
   store("kvkZone", zone);
 }
 
@@ -359,40 +381,47 @@ function renderAttendanceTable() {
   updateAttSummary();
 }
 
-function makeSlots(minX, maxX, minY, maxY, anchorX, anchorY, count) {
+function makeSlots(minX, maxX, minY, maxY, anchorX, anchorY, step) {
+  const loX = Math.min(minX, maxX), hiX = Math.max(minX, maxX);
+  const loY = Math.min(minY, maxY), hiY = Math.max(minY, maxY);
   const slots = [];
-  for (let x = minX; x <= maxX; x += 2) {
-    for (let y = minY; y <= maxY; y += 2) {
-      slots.push({ x, y, d: Math.hypot(x - anchorX, y - anchorY) });
+  for (let x = loX; x <= hiX; x += step) {
+    for (let y = loY; y <= hiY; y += step) {
+      slots.push({ x, y, d: Math.hypot(x - anchorX, y - anchorY), used: false });
     }
   }
   slots.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
-  return slots.slice(0, Math.max(count, 1));
+  return slots;
 }
 
-function assignPlacements(list, anchor, useOuterEdge) {
-  const minX = Math.min(zone.minX, zone.maxX), maxX = Math.max(zone.minX, zone.maxX);
-  const minY = Math.min(zone.minY, zone.maxY), maxY = Math.max(zone.minY, zone.maxY);
-  const slots = makeSlots(minX, maxX, minY, maxY, anchor.x, anchor.y, list.length * 2 + 10);
-  if (useOuterEdge && zone.edgeMode && list.length > 1) {
-    const sortedByPower = [...list].sort((a,b) => b.bs.power - a.bs.power);
-    const n = list.length;
-    const half = Math.floor(slots.length / 2);
-    const inner = slots.slice(0, half);
-    const outer = slots.slice(half).sort((a,b) => b.d - a.d);
-    sortedByPower.forEach((m, i) => {
-      if (i < Math.ceil(n / 2)) m.spot = outer[i] || slots[i];
-      else m.spot = inner[n - 1 - i] || inner[Math.max(0, i - Math.ceil(n / 2))];
-    });
-  } else {
-    list.forEach((m, i) => { m.spot = slots[i] || { x: anchor.x, y: anchor.y, d: 0 }; });
+function takeNearestFree(pool, x, y) {
+  let best = null, bd = Infinity;
+  for (const s of pool) {
+    if (s.used) continue;
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d < bd) { bd = d; best = s; }
   }
-  return list;
+  if (best) best.used = true;
+  return best;
+}
+
+function takeNextFree(pool) {
+  for (const s of pool) {
+    if (!s.used) { s.used = true; return s; }
+  }
+  return null;
+}
+
+function takeOuterFree(pool) {
+  for (let i = pool.length - 1; i >= 0; i--) {
+    if (!pool[i].used) { pool[i].used = true; return pool[i]; }
+  }
+  return null;
 }
 
 function buildPlacementTable(rows) {
   return `<table>
-    <tr><th>Name</th><th>Team / role</th><th class="num">Spot</th><th class="num">Dist</th><th class="num">Squad</th><th class="num">Tier</th></tr>
+    <tr><th>Name</th><th>Team / role</th><th class="num">Spot</th><th class="num">Dist</th><th class="num">Squad</th><th class="num">Tier</th><th>Area</th></tr>
     ${rows.map(r => `<tr>
       <td>${escapeHtml(r.name)}</td>
       <td>${escapeHtml(r.teamLabel)} <span class="role ${r.role.toLowerCase().includes("captain") ? "captain" : ""}">${escapeHtml(r.role)}</span></td>
@@ -400,6 +429,7 @@ function buildPlacementTable(rows) {
       <td class="num">${Math.round(r.spot.d)}</td>
       <td class="num">${mil(r.bs.power)}</td>
       <td class="num">T${r.bs.tier}</td>
+      <td>${escapeHtml(r.area || "TRI")}</td>
     </tr>`).join("")}
   </table>`;
 }
@@ -412,6 +442,7 @@ function buildAssignments() {
   const spareSize = Math.max(1, Number($("spareSize").value) || 5);
   const hitSize = Math.max(0, Number($("hitSize").value) || 6);
   const defSize = Math.max(0, Number($("defSize").value) || 8);
+  const step = Math.max(1, zone.spotStep || 4);
 
   const enriched = members.map(m => {
     const bs = bestSquad(m.uid);
@@ -447,11 +478,11 @@ function buildAssignments() {
     }
   }
 
-  const used = new Set(teams.flat().map(m => m.uid));
-  const spareTeam = sorted.filter(m => !used.has(m.uid)).slice(0, spareSize).map(m => ({ ...m, role: "Spare" }));
-  spareTeam.forEach(m => used.add(m.uid));
-  const turretTeam = sorted.filter(m => !used.has(m.uid)).map(m => ({ ...m, role: "Turret" }));
-  turretTeam.forEach(m => used.add(m.uid));
+  const usedUids = new Set(teams.flat().map(m => m.uid));
+  const spareTeam = sorted.filter(m => !usedUids.has(m.uid)).slice(0, spareSize).map(m => ({ ...m, role: "Spare" }));
+  spareTeam.forEach(m => usedUids.add(m.uid));
+  const turretTeam = sorted.filter(m => !usedUids.has(m.uid)).map(m => ({ ...m, role: "Turret" }));
+  turretTeam.forEach(m => usedUids.add(m.uid));
 
   const hitSquad = (opt === "B")
     ? sorted.filter(m => !teams.flat().slice(0,4).some(c => c.uid === m.uid))
@@ -470,35 +501,111 @@ function buildAssignments() {
 
   const anchor = TURRETS[zone.turret];
 
+  const triPool = makeSlots(zone.minX, zone.maxX, zone.minY, zone.maxY, anchor.x, anchor.y, step);
+  const overflowPool = makeSlots(zone.ominX, zone.omaxX, zone.ominY, zone.omaxY, anchor.x, anchor.y, step);
+
+  function claimNearest(x, y) {
+    let s = takeNearestFree(triPool, x, y);
+    if (!s) s = takeNearestFree(overflowPool, x, y);
+    return s;
+  }
+  function claimNext() {
+    let s = takeNextFree(triPool);
+    if (!s) s = takeNextFree(overflowPool);
+    return s;
+  }
+  function claimOuter() {
+    let s = takeOuterFree(triPool);
+    if (!s) s = takeOuterFree(overflowPool);
+    return s;
+  }
+
+  // 1. Captains take the 4 closest slots to the turret anchor in the TRI block
+  teams.forEach((t, ti) => {
+    const cap = t[0];
+    if (!cap) return;
+    const spot = claimNext();
+    cap.spot = spot;
+    cap.area = triPool.includes(spot) ? "TRI" : "Overflow";
+  });
+
+  // 2. Each team's fillers pack nearest to THEIR OWN captain's spot
+  teams.forEach((t) => {
+    const cap = t[0];
+    if (!cap || !cap.spot) return;
+    const rest = t.slice(1);
+    if (opt === "B" && zone.edgeMode) {
+      const byPower = [...rest].sort((a,b) => b.bs.power - a.bs.power);
+      const half = Math.ceil(byPower.length / 2);
+      byPower.forEach((m, i) => {
+        let s;
+        if (i < half) s = claimOuter();
+        else s = claimNearest(cap.spot.x, cap.spot.y);
+        m.spot = s;
+        m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
+      });
+    } else {
+      rest.forEach(m => {
+        const s = claimNearest(cap.spot.x, cap.spot.y);
+        m.spot = s;
+        m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
+      });
+    }
+  });
+
+  // 3. Spare team next (nearest to the center of the TRI block / behind captains)
+  const triMid = {
+    x: Math.round((Math.min(zone.minX, zone.maxX) + Math.max(zone.minX, zone.maxX)) / 2),
+    y: Math.round((Math.min(zone.minY, zone.maxY) + Math.max(zone.minY, zone.maxY)) / 2)
+  };
+  spareTeam.forEach(m => {
+    const s = claimNearest(triMid.x, triMid.y);
+    m.spot = s;
+    m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
+  });
+
+  // 4. Rest / turret + Option B squads take remaining slots (TRI first, then overflow)
+  turretTeam.forEach(m => {
+    const s = claimNext();
+    m.spot = s;
+    m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
+  });
+  if (opt === "B") {
+    hitSquad.forEach(m => {
+      const s = claimNext();
+      m.spot = s;
+      m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
+    });
+    defCover.forEach(m => {
+      const s = claimNext();
+      m.spot = s;
+      m.area = (s && triPool.includes(s)) ? "TRI" : "Overflow";
+    });
+  }
+
   const placementRows = [];
   teams.forEach((t, ti) => {
-    assignPlacements(t, anchor, opt === "B");
     t.forEach(m => placementRows.push({
       name: m.name, teamLabel: "Castle " + (ti+1), role: m.role,
-      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
     }));
   });
-  assignPlacements(spareTeam, anchor, opt === "B");
   spareTeam.forEach(m => placementRows.push({
     name: m.name, teamLabel: "Spare", role: m.role,
-    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
   }));
-  assignPlacements(turretTeam, anchor, false);
   turretTeam.forEach(m => placementRows.push({
     name: m.name, teamLabel: "Turret", role: m.role,
-    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
   }));
-
   if (opt === "B") {
-    assignPlacements(hitSquad, anchor, false);
     hitSquad.forEach(m => placementRows.push({
       name: m.name, teamLabel: "Hit squad", role: m.role,
-      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
     }));
-    assignPlacements(defCover, anchor, false);
     defCover.forEach(m => placementRows.push({
       name: m.name, teamLabel: "Defence", role: m.role,
-      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+      spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs, area: m.area || "—"
     }));
   }
 
@@ -508,7 +615,7 @@ function buildAssignments() {
     const c = members.find(m => m.uid === callerId);
     const b = members.find(m => m.uid === backupId);
     const tl = members.find(m => m.uid === turretLeadId);
-    const caps = captains.map((m,i) => `<div>Castle ${i+1} captain: <b>${escapeHtml(m.name)}</b> <span class="meta">${mil(m.bs.power)} · T${m.bs.tier}</span></div>`).join("");
+    const caps = captains.map((m,i) => `<div>Castle ${i+1} captain: <b>${escapeHtml(m.name)}</b> <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></div>`).join("");
     return `
       <div>Caller: <b>${escapeHtml(c?.name || "—")}</b> <span class="role caller">Caller</span></div>
       <div>Backup: <b>${escapeHtml(b?.name || "—")}</b> <span class="role backup">Backup</span></div>
@@ -516,12 +623,13 @@ function buildAssignments() {
       ${caps}
       <div>Spare team lead: <b>${escapeHtml(spareTeam[0]?.name || "—")}</b></div>
       <div>Assigned turret: <b>${TURRETS[zone.turret].name} (${TURRETS[zone.turret].x},${TURRETS[zone.turret].y})</b></div>
-      <div>Zone block: <span class="badge">${zone.minX}–${zone.maxX} × ${zone.minY}–${zone.maxY}</span></div>
+      <div>Priority block (TRI): <span class="badge">${zone.minX}–${zone.maxX} × ${zone.minY}–${zone.maxY}</span></div>
+      <div>Overflow block: <span class="badge">${zone.ominX}–${zone.omaxX} × ${zone.ominY}–${zone.omaxY}</span></div>
     `;
   };
 
   const teamCard = (title, list) => {
-    const items = list.map(m => `<li>${escapeHtml(m.name)}<span class="role ${m.role.toLowerCase().includes("captain") ? "captain" : ""}">${m.role}</span><span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></li>`).join("");
+    const items = list.map(m => `<li>${escapeHtml(m.name)}<span class="role ${m.role.toLowerCase().includes("captain") ? "captain" : ""}">${m.role}</span><span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"} · ${m.area || "—"}</span></li>`).join("");
     return `<div class="team"><h3>${title}<span class="count">${list.length}</span></h3><ol>${items}</ol></div>`;
   };
 
@@ -538,10 +646,10 @@ function buildAssignments() {
   $("rolesB").innerHTML = roleHtml();
   $("teamsB").innerHTML = teamsHtml;
   $("hitB").innerHTML = hitSquad.length
-    ? hitSquad.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></div>`).join("")
+    ? hitSquad.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"} · ${m.area || "—"}</span></div>`).join("")
     : "<small>No hit squad (Option A or not enough players).</small>";
   $("defB").innerHTML = defCover.length
-    ? defCover.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></div>`).join("")
+    ? defCover.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"} · ${m.area || "—"}</span></div>`).join("")
     : "<small>No defence cover assigned.</small>";
   $("placementB").innerHTML = tableHtml;
 
@@ -558,7 +666,6 @@ function buildAssignments() {
   };
   $("reinforceA").innerHTML = reinforcementBuckets();
 
-  // Minimise attendance once teams are built
   attCollapsed = true;
   store("kvkAttCollapsed", true);
   updateAttSummary();
@@ -568,7 +675,7 @@ function buildAssignments() {
 
 function copyPlacements(optLetter) {
   const rows = lastPlacements[optLetter] || [];
-  const text = rows.map(r => `${r.name} — ${r.spot.x},${r.spot.y} (${r.teamLabel} ${r.role})`).join("\n");
+  const text = rows.map(r => `${r.name} — ${r.spot.x},${r.spot.y} (${r.teamLabel} ${r.role}, ${r.area})`).join("\n");
   navigator.clipboard.writeText(text);
   status("Copied Option " + optLetter + " placements.");
 }
