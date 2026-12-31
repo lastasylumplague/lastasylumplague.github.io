@@ -55,18 +55,6 @@
     background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);
     padding:10px 12px;white-space:pre-line;font-size:13px;line-height:1.5;
   }
-  #list{
-    max-height:38vh;overflow:auto;border:1px solid var(--line);
-    border-radius:var(--radius);background:var(--panel-2);
-  }
-  .hit{
-    padding:7px 10px;border-bottom:1px solid var(--line);cursor:pointer;
-    display:flex;justify-content:space-between;gap:8px;font-size:13px;
-  }
-  .hit:last-child{border-bottom:0}
-  .hit:hover{background:#1d383f}
-  .hit .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .hit .meta{color:var(--dim);flex:0 0 auto;font-variant-numeric:tabular-nums}
   #wrap{flex:1;position:relative;min-width:0;background:#141612}
   canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
   canvas.grabbing{cursor:grabbing}
@@ -80,15 +68,6 @@
     bottom:12px;left:14px;background:rgba(17,31,35,.85);border:1px solid var(--line);
     border-radius:999px;padding:5px 11px;backdrop-filter:blur(6px);
   }
-  #legend{
-    position:absolute;bottom:12px;right:14px;z-index:2;pointer-events:auto;
-    background:rgba(17,31,35,.9);border:1px solid var(--line);border-radius:var(--radius);
-    padding:10px 12px;font-size:12px;max-width:220px;max-height:40vh;overflow:auto;
-    backdrop-filter:blur(6px);
-  }
-  #legend h4{margin:0 0 6px;font-size:12px;color:var(--ink);font-weight:600}
-  #legend .lg{display:flex;align-items:center;gap:7px;padding:2px 0}
-  #legend .sw{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
   #tip{
     position:absolute;z-index:3;pointer-events:none;display:none;
     background:rgba(11,22,25,.95);border:1px solid var(--accent);border-radius:8px;
@@ -98,8 +77,6 @@
   @media(max-width:760px){
     body{flex-direction:column}
     #side{width:100%;flex:0 0 auto;height:52vh;border-right:0;border-bottom:1px solid var(--line)}
-    #list{max-height:22vh}
-    #legend{display:none}
   }
 </style>
 </head>
@@ -132,8 +109,6 @@
       <button id="copy" disabled style="flex:1">Copy coords</button>
       <button id="copyCity" disabled style="flex:1">Copy + city</button>
     </div>
-    <small id="count"></small>
-    <div id="list"></div>
   </div>
 </aside>
 
@@ -144,7 +119,6 @@
     <div class="chip" id="chip-count">0 shown</div>
   </div>
   <div id="hud-hint" class="hud">Drag to pan · pinch/scroll to zoom · click a dot or city</div>
-  <div id="legend"><h4>Alliances</h4><div id="legend-body"></div></div>
   <div id="tip"></div>
 </main>
 
@@ -167,7 +141,7 @@ const TERR_COLORS = [
   "#56d0ba","#5cb43d","#4f71bf","#b352ba","#cc6fcf","#c75647","#c68c39","#dec51f",
   "#56d0ba","#5cb43d","#4f71bf","#b352ba","#cc6fcf","#c75647","#c68c39","#dec51f"
 ];
-const HIVE_CELL = 28, HIVE_MIN = 5;
+const HIVE_CELL = 28, HIVE_MIN = 5, HIVE_MAX_SPAN = 90;
 
 const isShielded = c =>
   !!(Number(c.shielded) || c.shielded === true || Number(c.permanent_shield) || c.permanent_shield === true);
@@ -270,7 +244,6 @@ async function load() {
     cam = { x: 500, y: 500, scale: fitScale() };
     $("chip-server").textContent = "Server " + s + " · scanned " +
       (scanned ? new Date(scanned * 1000).toLocaleString("en-GB") : "?") + " · Era " + era;
-    buildLegend(counts);
     status("Server " + s + " loaded. " + cities.length + " bases. Era " + era + ".");
     filter();
   } catch (e) { status(e.message); }
@@ -299,27 +272,16 @@ async function scan() {
   finally { $("scan").disabled = false; }
 }
 
-function buildLegend(counts) {
-  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12);
-  $("legend-body").replaceChildren(...top.map(([tag, n]) => {
-    const row = document.createElement("div"); row.className = "lg";
-    const sw = document.createElement("span"); sw.className = "sw";
-    const c = cities.find(x => x.alliance_tag === tag);
-    sw.style.background = colour(c || {});
-    const lab = document.createElement("span"); lab.textContent = "[" + tag + "] " + n;
-    row.append(sw, lab); return row;
-  }));
-}
-
+// Tight-cluster hives only: adjacent cells (dx,dy in -1..1), ≥5 players, span ≤ 90 tiles
 function buildHives() {
   const cells = new Map();
   for (const c of shown) {
-    if (!c.alliance_tag || c.x == null) continue;
+    if (!c.alliance_tag || c.x == null || c.y == null) continue;
     const gx = Math.floor(c.x / HIVE_CELL), gy = Math.floor(c.y / HIVE_CELL);
     const k = c.alliance_tag + ":" + gx + ":" + gy;
     let cell = cells.get(k);
-    if (!cell) { cell = { tag: c.alliance_tag, aid: c.alliance_id, gx, gy, sx: 0, sy: 0, n: 0 }; cells.set(k, cell); }
-    cell.n++; cell.sx += c.x; cell.sy += c.y;
+    if (!cell) { cell = { tag: c.alliance_tag, aid: c.alliance_id, gx, gy, pts: [] }; cells.set(k, cell); }
+    cell.pts.push(c);
   }
   const list = [...cells.values()];
   const parent = list.map((_, i) => i);
@@ -328,7 +290,7 @@ function buildHives() {
   list.forEach((c, i) => index.set(c.tag + ":" + c.gx + ":" + c.gy, i));
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
-    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       if (!dx && !dy) continue;
       const j = index.get(c.tag + ":" + (c.gx + dx) + ":" + (c.gy + dy));
       if (j == null) continue;
@@ -340,12 +302,24 @@ function buildHives() {
   list.forEach((c, i) => {
     const root = find(i);
     let grp = groups.get(root);
-    if (!grp) { grp = { tag: c.tag, aid: c.aid, sx: 0, sy: 0, n: 0 }; groups.set(root, grp); }
-    grp.n += c.n; grp.sx += c.sx; grp.sy += c.sy;
+    if (!grp) { grp = { tag: c.tag, aid: c.aid, pts: [] }; groups.set(root, grp); }
+    grp.pts.push(...c.pts);
   });
-  hiveTags = [...groups.values()].filter(h => h.n >= HIVE_MIN).map(h => ({
-    tag: h.tag, aid: h.aid, n: h.n, x: h.sx / h.n, y: h.sy / h.n
-  }));
+  hiveTags = [];
+  for (const grp of groups.values()) {
+    const n = grp.pts.length;
+    if (n < HIVE_MIN) continue;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sx = 0, sy = 0;
+    for (const p of grp.pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      sx += p.x; sy += p.y;
+    }
+    if (maxX - minX > HIVE_MAX_SPAN || maxY - minY > HIVE_MAX_SPAN) continue;
+    hiveTags.push({ tag: grp.tag, aid: grp.aid, n, x: sx / n, y: sy / n });
+  }
 }
 
 let filterTimer = null;
@@ -361,20 +335,7 @@ function filter() {
     (c.level || 0) >= lv && (c.power || 0) <= max &&
     (!open || !isShielded(c)));
 
-  $("count").textContent = shown.length + " match · showing up to 100, most kills first.";
   $("chip-count").textContent = shown.length + " shown";
-
-  const rows = [...shown].sort((x, y) => (y.kills || 0) - (x.kills || 0)).slice(0, 100);
-  $("list").replaceChildren(...rows.map(c => {
-    const el = document.createElement("div"); el.className = "hit";
-    const nm = document.createElement("span"); nm.className = "nm";
-    nm.textContent = (isShielded(c) ? "🛡 " : "") + (c.alliance_tag ? "[" + c.alliance_tag + "] " : "") + c.name;
-    const meta = document.createElement("span"); meta.className = "meta";
-    meta.textContent = "Lv " + c.level + " · " + mil(c.power) + " · " + c.x + "," + c.y;
-    el.append(nm, meta);
-    el.onclick = () => focusPlayer(c);
-    return el;
-  }));
   buildHives();
   draw();
 }
@@ -407,6 +368,13 @@ function hexA(hex, a) {
   const n = hex.replace("#", "");
   const r = parseInt(n.slice(0,2),16), gg = parseInt(n.slice(2,4),16), b = parseInt(n.slice(4,6),16);
   return `rgba(${r},${gg},${b},${a})`;
+}
+
+function overlaps(b, placed) {
+  for (const o of placed) {
+    if (b[0] < o[2] + 2 && b[2] + 2 > o[0] && b[1] < o[3] + 2 && b[3] + 2 > o[1]) return true;
+  }
+  return false;
 }
 
 function draw() {
@@ -459,7 +427,7 @@ function draw() {
     }
   }
 
-  // 3. Fixed city plates — ALL levels drawn identically, sorted high-level first
+  // 3. Fixed city plates — all levels identically, sorted high-level first
   const cityEntries = Object.entries(mechCities)
     .filter(([id]) => (Number(id) >= 20000 ? 2 : 1) === era)
     .sort((a, b) => (b[1].level || 0) - (a[1].level || 0));
@@ -476,11 +444,10 @@ function draw() {
     const tw = g.measureText(label).width;
     const bw = tw + 22, bh = compact ? 15 : 18;
     const x0 = p.x - bw/2, y0 = p.y - bh/2;
+    const box = [x0, y0, x0 + bw, y0 + bh];
 
-    let clash = false;
-    for (const b of placed) if (x0 < b[2]+2 && x0+bw+2 > b[0] && y0 < b[3]+2 && y0+bh+2 > b[1]) { clash = true; break; }
-    if (!clash) {
-      placed.push([x0,y0,x0+bw,y0+bh]);
+    if (!overlaps(box, placed)) {
+      placed.push(box);
       g.beginPath();
       if (g.roundRect) g.roundRect(x0,y0,bw,bh,bh/2); else g.rect(x0,y0,bw,bh);
       g.fillStyle = aid ? "rgba(182,46,40,0.86)" : "rgba(22,28,26,0.82)";
@@ -494,8 +461,17 @@ function draw() {
     g.restore();
   }
 
-  // 4. Hive tags — count always shown
+  // 4. Hive tags — always try to show; if blocked by a city pill, nudge to a ring position
   const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
+  const RING = [
+    [0, 0],
+    [0, -1], [0, 1], [-1, 0], [1, 0],
+    [-1, -1], [1, -1], [-1, 1], [1, 1],
+    [0, -2], [0, 2], [-2, 0], [2, 0],
+    [-2, -1], [2, -1], [-2, 1], [2, 1],
+    [-1, -2], [1, -2], [-1, 2], [1, 2]
+  ];
+
   for (const hv of sorted) {
     const p = worldToScreen(hv.x, hv.y);
     const tag = hv.tag;
@@ -504,12 +480,31 @@ function draw() {
     const tw = g.measureText(tag).width;
     const nw = g.measureText(String(hv.n)).width + 6;
     const bw = tw + nw + (compact ? 14 : 18), bh = compact ? 15 : 21;
-    const x0 = p.x - bw/2, y0 = p.y - bh/2;
-    let clash = false;
-    for (const b of placed) if (x0 < b[2]+2 && x0+bw+2 > b[0] && y0 < b[3]+2 && y0+bh+2 > b[1]) { clash = true; break; }
-    if (clash) { g.restore(); continue; }
-    placed.push([x0,y0,x0+bw,y0+bh]);
+    const stepX = bw + 6, stepY = bh + 6;
+
+    let chosen = null;
+    for (const [dx, dy] of RING) {
+      const x0 = p.x - bw/2 + dx * stepX;
+      const y0 = p.y - bh/2 + dy * stepY;
+      const box = [x0, y0, x0 + bw, y0 + bh];
+      if (!overlaps(box, placed)) { chosen = { x0, y0, box }; break; }
+    }
+    if (!chosen) { g.restore(); continue; }
+
+    placed.push(chosen.box);
+    const x0 = chosen.x0, y0 = chosen.y0;
     const rgb = DOT_RGB[Math.abs(Number(hv.aid) || 0) % DOT_RGB.length];
+
+    // If we moved off-centre, draw a subtle leader line back to the cluster centre
+    if (x0 + bw/2 !== p.x || y0 + bh/2 !== p.y) {
+      g.beginPath();
+      g.moveTo(p.x, p.y);
+      g.lineTo(x0 + bw/2, y0 + bh/2);
+      g.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.45)`;
+      g.lineWidth = 1;
+      g.stroke();
+    }
+
     g.beginPath();
     if (g.roundRect) g.roundRect(x0,y0,bw,bh,bh/2); else g.rect(x0,y0,bw,bh);
     g.fillStyle = "rgba(14,18,14,0.82)";
@@ -518,15 +513,15 @@ function draw() {
     g.lineWidth = 1;
     g.stroke();
     g.beginPath();
-    g.arc(x0 + (compact ? 6.5 : 8), p.y, compact ? 2.4 : 3, 0, Math.PI*2);
+    g.arc(x0 + (compact ? 6.5 : 8), y0 + bh/2, compact ? 2.4 : 3, 0, Math.PI*2);
     g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
     g.fill();
     g.textAlign = "left"; g.textBaseline = "middle";
     g.fillStyle = "#f4efe4";
-    g.fillText(tag, x0 + (compact ? 11 : 14), p.y + 0.5);
+    g.fillText(tag, x0 + (compact ? 11 : 14), y0 + bh/2 + 0.5);
     g.font = "600 9.5px system-ui";
     g.fillStyle = "rgba(240,230,210,0.72)";
-    g.fillText(String(hv.n), x0 + 14 + tw + 5, p.y + 0.5);
+    g.fillText(String(hv.n), x0 + 14 + tw + 5, y0 + bh/2 + 0.5);
     g.restore();
   }
 
