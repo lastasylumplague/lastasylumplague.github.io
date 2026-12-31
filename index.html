@@ -153,13 +153,12 @@
 const $ = id => document.getElementById(id);
 const cv = $("c"), g = cv.getContext("2d");
 let cities = [], shown = [], picked = null;
-let cam = { x: 500, y:500, scale: 1 };
+let cam = { x: 500, y: 500, scale: 1 };
 let scanned = 0, loadedServer = null, hover = null;
 let hiveTags = [];
-let mechCities = {}, mechTerritories = {}, mechsLive = {}, royalCity = null;
-let era = 1;
+let mechCities = {}, mechTerritories = {}, mechsLive = {};
+let era = 1, dataReady = false;
 
-// Palette from official map.js
 const DOT_RGB = [
   [246,198,72],[86,204,242],[242,114,102],[245,152,66],[184,146,255],[116,226,178],
   [244,134,186],[248,226,112],[114,166,255],[255,176,132],[88,214,206],[222,166,255]
@@ -169,12 +168,13 @@ const TERR_COLORS = [
   "#56d0ba","#5cb43d","#4f71bf","#b352ba","#cc6fcf","#c75647","#c68c39","#dec51f"
 ];
 const HIVE_CELL = 28, HIVE_MIN = 5;
-const WORLD_MIN = 1, WORLD_MAX = 1000, TEMPLE = [500, 500];
 
 const isShielded = c =>
   !!(Number(c.shielded) || c.shielded === true || Number(c.permanent_shield) || c.permanent_shield === true);
-const allianceRgb = c => c.alliance_id ? DOT_RGB[Math.abs(Number(c.alliance_id)) % DOT_RGB.length] : [136,136,136];
-const colour = c => { const [r,gg,b] = allianceRgb(c); return `rgb(${r},${gg},${b})`; };
+const colour = c => {
+  const rgb = c.alliance_id ? DOT_RGB[Math.abs(Number(c.alliance_id)) % DOT_RGB.length] : [136,136,136];
+  return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+};
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
 
@@ -195,15 +195,16 @@ async function api(path, method = "GET") {
 }
 
 async function loadStaticData() {
+  if (dataReady) return;
   const [mc, mt] = await Promise.all([
     fetch("mech_cities.json").then(r => r.json()),
     fetch("mech_territories.json").then(r => r.json())
   ]);
   mechCities = mc || {};
   mechTerritories = mt || {};
+  dataReady = true;
 }
 
-// Official isometric math
 function fitScale() {
   const r = cv.getBoundingClientRect();
   return Math.min(r.width, r.height) / (1000 * 0.85);
@@ -212,6 +213,7 @@ function clampScale(s) {
   return Math.max(fitScale(), Math.min(40, Number(s) || fitScale()));
 }
 function tilePx() { return Math.max(0.5, cam.scale); }
+
 function worldToScreen(wx, wy) {
   const r = cv.getBoundingClientRect(), s = tilePx() * 0.5;
   const dx = wx - cam.x, dy = wy - cam.y;
@@ -222,12 +224,10 @@ function screenToWorld(sx, sy) {
   const u = (sx - r.width / 2) / s, v = -((sy - r.height / 2) / s);
   return { x: (u + v) / 2 + cam.x, y: (v - u) / 2 + cam.y };
 }
-function worldSquareToScreenPoly(x0, y0, x1, y1) {
-  return [worldToScreen(x0, y0), worldToScreen(x1, y0), worldToScreen(x1, y1), worldToScreen(x0, y1)];
-}
 
-// Nearest fixed city (Era-aware)
+// Fixed-city nearest lookup, filtered by current era
 function nearestCity(c) {
+  if (!c || c.x == null) return null;
   let best = null, bd = Infinity;
   for (const [id, mc] of Object.entries(mechCities)) {
     const idN = Number(id);
@@ -245,16 +245,14 @@ async function load() {
   if (!s) return;
   status("Loading server " + s + "…");
   try {
+    await loadStaticData();
     const d = await api("/v1/map/" + s + "?layers=cities,mechs,royal_city");
     if (!Array.isArray(d.cities)) throw new Error("No city list in the reply.");
-    if (!Object.keys(mechCities).length) await loadStaticData();
 
     cities = d.cities; loadedServer = s; picked = null;
     mechsLive = {};
     (d.mechs || []).forEach(m => { mechsLive[String(m.building_id || m.id)] = m; });
-    royalCity = d.royal_city || null;
 
-    // Era detection from live mechs
     const ids = Object.keys(mechsLive);
     era = ids.filter(id => Number(id) >= 20000).length * 2 >= ids.length ? 2 : 1;
 
@@ -269,9 +267,12 @@ async function load() {
 
     cam = { x: 500, y: 500, scale: fitScale() };
     $("chip-server").textContent = "Server " + s + " · scanned " +
-      (scanned ? new Date(scanned * 1000).toLocaleString("en-GB") : "?");
+      (scanned ? new Date(scanned * 1000).toLocaleString("en-GB") : "?") +
+      " · Era " + era;
     buildLegend(counts);
-    status("Server " + s + " loaded. " + cities.length + " cities. Era " + era + ".");
+    status("Server " + s + " loaded. " + cities.length + " bases, " +
+      Object.keys(mechCities).filter(id => (Number(id) >= 20000 ? 2 : 1) === era).length +
+      " fixed cities, " + Object.keys(mechTerritories).length + " polygons.");
     filter();
   } catch (e) { status(e.message); }
 }
@@ -396,21 +397,36 @@ function select(c) {
     "Shield at last scan: " + (isShielded(c) ? "YES" : "no"),
   ];
   if (nc) lines.push("Nearest city: " + nc.name + " (" + nc.dist.toFixed(0) + " tiles)");
+  else lines.push("Nearest city: —");
   $("info").textContent = lines.join("\n");
   $("copy").disabled = false;
   $("copyCity").disabled = !nc;
   draw();
 }
 
-function drawTerritories() {
-  const s = tilePx() * 0.5;
-  const showAll = !$("alliance").value;
+function hexA(hex, a) {
+  const n = hex.replace("#", "");
+  const r = parseInt(n.slice(0,2),16), gg = parseInt(n.slice(2,4),16), b = parseInt(n.slice(4,6),16);
+  return `rgba(${r},${gg},${b},${a})`;
+}
+
+function draw() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = r.width * d; cv.height = r.height * d;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.fillStyle = "#141612";
+  g.fillRect(0, 0, r.width, r.height);
+
+  const px = tilePx();
+  const compact = px < 3.2;
+  const placed = [];
+
+  // 1. Territory polygons
   for (const [cid, entry] of Object.entries(mechTerritories)) {
     const idN = Number(cid);
-    const cityEra = idN >= 20000 ? 2 : 1;
-    if (cityEra !== era) continue;
-    const pts = entry.p || [];
-    if (pts.length < 3) continue;
+    if ((idN >= 20000 ? 2 : 1) !== era) continue;
+    const pts = entry && (entry.p || (entry.ps && entry.ps[0]));
+    if (!pts || pts.length < 3) continue;
     g.beginPath();
     for (let i = 0; i < pts.length; i++) {
       const p = worldToScreen(pts[i][0], pts[i][1]);
@@ -420,27 +436,14 @@ function drawTerritories() {
     const live = mechsLive[cid];
     const aid = live ? Number(live.alliance_id || live.aid || 0) : 0;
     const col = aid ? TERR_COLORS[Math.abs(aid) % TERR_COLORS.length] : "#2b3a2e";
-    g.fillStyle = aid ? hexA(col, 0.25) : "rgba(30,42,32,0.35)";
+    g.fillStyle = aid ? hexA(col, 0.22) : "rgba(30,42,32,0.35)";
     g.fill();
     g.strokeStyle = aid ? hexA(col, 0.7) : "rgba(120,140,120,0.25)";
-    g.lineWidth = (tilePx() < 4 ? 2 : 1.2);
+    g.lineWidth = px < 4 ? 2 : 1.2;
     g.stroke();
   }
-}
 
-function hexA(hex, a) {
-  const n = hex.replace("#", "");
-  const r = parseInt(n.slice(0,2),16), gg = parseInt(n.slice(2,4),16), b = parseInt(n.slice(4,6),16);
-  return `rgba(${r},${gg},${b},${a})`;
-}
-
-function drawCitiesAndMechs() {
-  const px = tilePx();
-  const compact = px < 3.2;
-  const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
-  const placed = [];
-
-  // Player dots
+  // 2. Player dots + shield bubbles
   const size = Math.max(1.5, 5 / Math.sqrt(cam.scale));
   for (const c of shown) {
     const p = worldToScreen(c.x, c.y);
@@ -457,67 +460,77 @@ function drawCitiesAndMechs() {
     }
   }
 
-  // Fixed city plates
+  // 3. Fixed city plates
   for (const [id, mc] of Object.entries(mechCities)) {
     const idN = Number(id);
     if ((idN >= 20000 ? 2 : 1) !== era) continue;
+    if (compact && mc.level < 3) continue;
     const p = worldToScreen(mc.x, mc.y);
     const live = mechsLive[id];
     const aid = live ? Number(live.alliance_id || live.aid || 0) : 0;
     const tag = live ? (live.alliance_tag || live.tag || "") : "";
     const label = (tag ? "[" + tag + "] " : "") + mc.name;
-    if (!compact || mc.level >= 3) {
-      g.save();
-      g.font = compact ? "700 9px system-ui" : "700 11px system-ui";
-      const tw = g.measureText(label).width;
-      const bw = tw + 30, bh = compact ? 15 : 18;
-      const x0 = p.x - bw/2, y0 = p.y - bh/2;
-      let clash = false;
-      for (const b of placed) if (x0 < b[2]+2 && x0+bw+2 > b[0] && y0 < b[3]+2 && y0+bh+2 > b[1]) { clash = true; break; }
-      if (!clash) {
-        placed.push([x0,y0,x0+bw,y0+bh]);
-        g.beginPath();
-        if (g.roundRect) g.roundRect(x0,y0,bw,bh,bh/2); else g.rect(x0,y0,bw,bh);
-        g.fillStyle = aid ? "rgba(182,46,40,0.86)" : "rgba(22,28,26,0.82)";
-        g.fill();
-        g.strokeStyle = "rgba(255,255,255,0.2)";
-        g.stroke();
-        g.fillStyle = "#fff";
-        g.fillText(label, x0 + 10, y0 + bh/2 + 4);
-      }
-      g.restore();
+    g.save();
+    g.font = compact ? "700 9px system-ui" : "700 11px system-ui";
+    const tw = g.measureText(label).width;
+    const bw = tw + 22, bh = compact ? 15 : 18;
+    const x0 = p.x - bw/2, y0 = p.y - bh/2;
+    let clash = false;
+    for (const b of placed) if (x0 < b[2]+2 && x0+bw+2 > b[0] && y0 < b[3]+2 && y0+bh+2 > b[1]) { clash = true; break; }
+    if (!clash) {
+      placed.push([x0,y0,x0+bw,y0+bh]);
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x0,y0,bw,bh,bh/2); else g.rect(x0,y0,bw,bh);
+      g.fillStyle = aid ? "rgba(182,46,40,0.86)" : "rgba(22,28,26,0.82)";
+      g.fill();
+      g.strokeStyle = "rgba(255,255,255,0.2)";
+      g.stroke();
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillStyle = "#fff";
+      g.fillText(label, p.x, p.y + 0.5);
     }
+    g.restore();
   }
 
-  // Hive tags
+  // 4. Hive tags
+  const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
   for (const hv of sorted) {
     const p = worldToScreen(hv.x, hv.y);
     const tag = hv.tag;
     g.save();
     g.font = compact ? "700 9px system-ui" : "800 11px system-ui";
     const tw = g.measureText(tag).width;
-    const bw = tw + (compact ? 14 : 18), bh = compact ? 15 : 21;
+    const nw = compact ? 0 : g.measureText(String(hv.n)).width + 6;
+    const bw = tw + nw + (compact ? 14 : 18), bh = compact ? 15 : 21;
     const x0 = p.x - bw/2, y0 = p.y - bh/2;
+    let clash = false;
+    for (const b of placed) if (x0 < b[2]+2 && x0+bw+2 > b[0] && y0 < b[3]+2 && y0+bh+2 > b[1]) { clash = true; break; }
+    if (clash) { g.restore(); continue; }
+    placed.push([x0,y0,x0+bw,y0+bh]);
+    const rgb = DOT_RGB[Math.abs(Number(hv.aid) || 0) % DOT_RGB.length];
     g.beginPath();
     if (g.roundRect) g.roundRect(x0,y0,bw,bh,bh/2); else g.rect(x0,y0,bw,bh);
     g.fillStyle = "rgba(14,18,14,0.82)";
     g.fill();
+    g.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.65)`;
+    g.lineWidth = 1;
+    g.stroke();
+    g.beginPath();
+    g.arc(x0 + (compact ? 6.5 : 8), p.y, compact ? 2.4 : 3, 0, Math.PI*2);
+    g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    g.fill();
+    g.textAlign = "left"; g.textBaseline = "middle";
     g.fillStyle = "#f4efe4";
-    g.fillText(tag, x0 + (compact ? 11 : 14), p.y + 4);
+    g.fillText(tag, x0 + (compact ? 11 : 14), p.y + 0.5);
+    if (!compact) {
+      g.font = "600 9.5px system-ui";
+      g.fillStyle = "rgba(240,230,210,0.72)";
+      g.fillText(String(hv.n), x0 + 14 + tw + 5, p.y + 0.5);
+    }
     g.restore();
   }
-}
 
-function draw() {
-  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
-  cv.width = r.width * d; cv.height = r.height * d;
-  g.setTransform(d, 0, 0, d, 0, 0);
-  g.fillStyle = "#141612";
-  g.fillRect(0, 0, r.width, r.height);
-
-  drawTerritories();
-  drawCitiesAndMechs();
-
+  // 5. Selection + hover rings
   if (picked) {
     const p = worldToScreen(picked.x, picked.y);
     g.strokeStyle = "#fff"; g.lineWidth = 2;
