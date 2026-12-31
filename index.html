@@ -16,8 +16,6 @@
     margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
     background:var(--bg);color:var(--ink);display:flex;overflow:hidden;
   }
-
-  /* ── Sidebar ─────────────────────────────────────────── */
   #side{
     width:380px;flex:0 0 380px;display:flex;flex-direction:column;
     background:var(--panel);border-right:1px solid var(--line);
@@ -35,8 +33,6 @@
   }
   #side .body::-webkit-scrollbar{width:10px}
   #side .body::-webkit-scrollbar-thumb{background:#1e3a41;border-radius:10px}
-
-  /* ── Form controls ───────────────────────────────────── */
   input,select,button{
     font:inherit;color:inherit;width:100%;
     background:var(--panel-2);border:1px solid var(--line);
@@ -48,24 +44,17 @@
   button:disabled{opacity:.45;cursor:not-allowed}
   button.primary{background:var(--accent-2);border-color:var(--accent-2);font-weight:600}
   button.primary:hover:not(:disabled){background:#0d858a}
-
-  /* ── Flex rows ───────────────────────────────────────── */
   .row{display:flex;gap:8px;align-items:center}
   .row > *{min-width:0}
   .row > input, .row > select{flex:1 1 auto;width:auto}
   .row > button{flex:0 0 auto;width:auto;padding:7px 14px;white-space:nowrap}
-
   label{display:flex;align-items:center;gap:8px;color:var(--dim);cursor:pointer;user-select:none}
   label input[type=checkbox]{width:auto;accent-color:var(--accent)}
   small{color:var(--dim);line-height:1.35}
-
-  /* ── Info card ───────────────────────────────────────── */
   #info{
     background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);
     padding:10px 12px;white-space:pre-line;font-size:13px;line-height:1.5;
   }
-
-  /* ── Player list ─────────────────────────────────────── */
   #list{
     max-height:38vh;overflow:auto;border:1px solid var(--line);
     border-radius:var(--radius);background:var(--panel-2);
@@ -78,13 +67,9 @@
   .hit:hover{background:#1d383f}
   .hit .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hit .meta{color:var(--dim);flex:0 0 auto;font-variant-numeric:tabular-nums}
-
-  /* ── Map wrap ────────────────────────────────────────── */
   #wrap{flex:1;position:relative;min-width:0;background:radial-gradient(ellipse at center,#12262b 0%,var(--bg) 70%)}
   canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
   canvas.grabbing{cursor:grabbing}
-
-  /* ── HUD overlays ────────────────────────────────────── */
   .hud{position:absolute;pointer-events:none;z-index:2;font-size:12px;color:var(--dim);user-select:none}
   #hud-top{top:12px;left:14px;right:14px;display:flex;justify-content:space-between;gap:12px}
   #hud-top .chip{
@@ -104,16 +89,12 @@
   #legend h4{margin:0 0 6px;font-size:12px;color:var(--ink);font-weight:600}
   #legend .lg{display:flex;align-items:center;gap:7px;padding:2px 0}
   #legend .sw{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
-
-  /* ── Tooltip ─────────────────────────────────────────── */
   #tip{
     position:absolute;z-index:3;pointer-events:none;display:none;
     background:rgba(11,22,25,.95);border:1px solid var(--accent);border-radius:8px;
     padding:6px 9px;font-size:12px;white-space:nowrap;
     box-shadow:0 6px 20px rgba(0,0,0,.5);
   }
-
-  /* ── Mobile ──────────────────────────────────────────── */
   @media(max-width:760px){
     body{flex-direction:column}
     #side{width:100%;flex:0 0 auto;height:52vh;border-right:0;border-bottom:1px solid var(--line)}
@@ -146,9 +127,7 @@
       <input id="maxpow" type="number" placeholder="Max Might (M)">
     </div>
     <label><input id="open" type="checkbox"> Hide shielded players</label>
-
     <div id="info">Click a dot or a name for details.</div>
-
     <div class="row">
       <button id="copy" disabled style="flex:1">Copy coords</button>
       <button id="copyCity" disabled style="flex:1">Copy + city</button>
@@ -165,10 +144,7 @@
     <div class="chip" id="chip-count">0 shown</div>
   </div>
   <div id="hud-hint" class="hud">Drag to pan · scroll to zoom · click a dot</div>
-  <div id="legend">
-    <h4>Alliances</h4>
-    <div id="legend-body"></div>
-  </div>
+  <div id="legend"><h4>Alliances</h4><div id="legend-body"></div></div>
   <div id="tip"></div>
 </main>
 
@@ -178,13 +154,22 @@ const $ = id => document.getElementById(id);
 const cv = $("c"), g = cv.getContext("2d");
 let cities = [], shown = [], picked = null, view = {x:0, y:0, k:1};
 let scanned = 0, loadedServer = null, hover = null;
+let hiveTags = [];
+
+// High-contrast palette from the tracker's DOT_RGB
+const DOT_RGB = [
+  [246,198,72],[86,204,242],[242,114,102],[245,152,66],[184,146,255],[116,226,178],
+  [244,134,186],[248,226,112],[114,166,255],[255,176,132],[88,214,206],[222,166,255]
+];
+const HIVE_CELL = 28, HIVE_MIN = 5;
 
 const isShielded = c =>
   !!(Number(c.shielded) || c.shielded === true || Number(c.permanent_shield) || c.permanent_shield === true);
-const colour = c => c.alliance_id ? "hsl(" + (Number(c.alliance_id) * 137 % 360) + " 70% 62%)" : "#888";
+const allianceRgb = c => c.alliance_id ? DOT_RGB[Math.abs(Number(c.alliance_id)) % DOT_RGB.length] : [136,136,136];
+const colour = c => { const [r,gg,b] = allianceRgb(c); return `rgb(${r},${gg},${b})`; };
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
-const pos = c => [c.x, 1000 - c.y]; // fixed standard orientation (north up)
+const pos = c => [c.x, 1000 - c.y];
 
 const API = window.WORKER_URL;
 
@@ -203,9 +188,7 @@ async function api(path, method = "GET") {
 }
 
 function cityPoints() {
-  return cities
-    .filter(c => (c.level || 0) >= 5)
-    .map(c => ({ name: c.name, tag: c.alliance_tag || "", x: c.x, y: c.y }));
+  return cities.filter(c => (c.level || 0) >= 5).map(c => ({ name: c.name, tag: c.alliance_tag || "", x: c.x, y: c.y }));
 }
 function nearestCity(c) {
   const pts = cityPoints();
@@ -282,6 +265,44 @@ function buildLegend(counts) {
   }));
 }
 
+// Hive clustering: bucket into 28-tile cells, union-find within ±2 cells
+function buildHives() {
+  const cells = new Map();
+  for (const c of shown) {
+    if (!c.alliance_tag || c.x == null) continue;
+    const gx = Math.floor(c.x / HIVE_CELL), gy = Math.floor(c.y / HIVE_CELL);
+    const k = c.alliance_tag + ":" + gx + ":" + gy;
+    let cell = cells.get(k);
+    if (!cell) { cell = { tag: c.alliance_tag, aid: c.alliance_id, gx, gy, sx: 0, sy: 0, n: 0 }; cells.set(k, cell); }
+    cell.n++; cell.sx += c.x; cell.sy += c.y;
+  }
+  const list = [...cells.values()];
+  const parent = list.map((_, i) => i);
+  function find(i) { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
+  const index = new Map();
+  list.forEach((c, i) => index.set(c.tag + ":" + c.gx + ":" + c.gy, i));
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+      if (!dx && !dy) continue;
+      const j = index.get(c.tag + ":" + (c.gx + dx) + ":" + (c.gy + dy));
+      if (j == null) continue;
+      const a = find(i), b = find(j);
+      if (a !== b) parent[b] = a;
+    }
+  }
+  const groups = new Map();
+  list.forEach((c, i) => {
+    const root = find(i);
+    let grp = groups.get(root);
+    if (!grp) { grp = { tag: c.tag, aid: c.aid, sx: 0, sy: 0, n: 0 }; groups.set(root, grp); }
+    grp.n += c.n; grp.sx += c.sx; grp.sy += c.sy;
+  });
+  hiveTags = [...groups.values()].filter(h => h.n >= HIVE_MIN).map(h => ({
+    tag: h.tag, aid: h.aid, n: h.n, x: h.sx / h.n, y: h.sy / h.n
+  }));
+}
+
 let filterTimer = null;
 function scheduleFilter() { clearTimeout(filterTimer); filterTimer = setTimeout(filter, 140); }
 
@@ -302,14 +323,14 @@ function filter() {
   $("list").replaceChildren(...rows.map(c => {
     const el = document.createElement("div"); el.className = "hit";
     const nm = document.createElement("span"); nm.className = "nm";
-    nm.textContent = (isShielded(c) ? "🛡 " : "") +
-      (c.alliance_tag ? "[" + c.alliance_tag + "] " : "") + c.name;
+    nm.textContent = (isShielded(c) ? "🛡 " : "") + (c.alliance_tag ? "[" + c.alliance_tag + "] " : "") + c.name;
     const meta = document.createElement("span"); meta.className = "meta";
     meta.textContent = "Lv " + c.level + " · " + mil(c.power) + " · " + c.x + "," + c.y;
     el.append(nm, meta);
     el.onclick = () => focusCity(c);
     return el;
   }));
+  buildHives();
   draw();
 }
 
@@ -332,8 +353,7 @@ function select(c) {
     "Home server: " + (c.home_server ?? "?"),
     "Shield at last scan: " + (isShielded(c) ? "YES" : "no"),
   ];
-  if (nc) lines.push("Nearest city: " + nc.name + (nc.tag ? " [" + nc.tag + "]" : "") +
-    " (" + nc.dist.toFixed(0) + " tiles)");
+  if (nc) lines.push("Nearest city: " + nc.name + (nc.tag ? " [" + nc.tag + "]" : "") + " (" + nc.dist.toFixed(0) + " tiles)");
   $("info").textContent = lines.join("\n");
   $("copy").disabled = false;
   $("copyCity").disabled = !nc;
@@ -359,64 +379,80 @@ function draw() {
     g.beginPath(); g.moveTo(0, i); g.lineTo(1000, i); g.stroke();
   }
 
-  // Royal City
   g.fillStyle = "#ffd166";
   g.fillRect(495, 495, 10, 10);
 
   const size = Math.max(1.5, 5 / Math.sqrt(view.k));
-  const shieldR = Math.max(size * 1.15, 5 / Math.sqrt(view.k));
 
-  // Cities
   for (const c of shown) {
     const [mx, my] = pos(c);
     g.fillStyle = colour(c);
     g.fillRect(mx - size / 2, my - size / 2, size, size);
   }
 
-  // Pale blue shield circles
-  g.strokeStyle = "rgba(173, 216, 230, 0.9)";
-  g.lineWidth = Math.max(1.1, 2 / view.k);
+  // Shield bubbles: pale blue fill + stroke, wrap the dot
+  const shieldR = Math.max(size * 1.6, 5 / Math.sqrt(view.k));
   for (const c of shown) {
     if (!isShielded(c)) continue;
     const [mx, my] = pos(c);
     g.beginPath();
     g.arc(mx, my, shieldR, 0, Math.PI * 2);
+    g.fillStyle = "rgba(140, 206, 255, 0.22)";
+    g.fill();
+    g.strokeStyle = "rgba(214, 242, 255, 0.92)";
+    g.lineWidth = Math.max(1, shieldR * 0.18);
     g.stroke();
   }
 
-  /* ── Alliance tags over clusters ─────────────────────── */
+  // Hive tags: dark pill with colored dot + [TAG] + count
   if (!$("alliance").value) {
-    const groups = new Map();
-    for (const c of shown) {
-      if (!c.alliance_tag) continue;
-      let grp = groups.get(c.alliance_tag);
-      if (!grp) {
-        grp = { tag: c.alliance_tag, sx: 0, sy: 0, n: 0, sample: c };
-        groups.set(c.alliance_tag, grp);
+    const compact = view.k < 3.2;
+    const placed = [];
+    const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
+    for (const hv of sorted) {
+      const [mx, my] = pos({ x: hv.x, y: hv.y });
+      // convert map coords to screen
+      const sx = (mx * view.k + view.x) * s + ox;
+      const sy = (my * view.k + view.y) * s + oy;
+      if (sx < -60 || sy < -30 || sx > r.width + 60 || sy > r.height + 30) continue;
+      const tag = hv.tag;
+      g.save();
+      g.font = compact ? "700 9px system-ui, sans-serif" : "800 11px system-ui, sans-serif";
+      const tw = g.measureText(tag).width;
+      const nw = compact ? 0 : g.measureText(String(hv.n)).width + 6;
+      const bw = tw + nw + (compact ? 14 : 18);
+      const bh = compact ? 15 : 21;
+      const x0 = sx - bw / 2, y0 = sy - bh / 2;
+      let clash = false;
+      for (const b of placed) {
+        if (x0 < b[2] + 2 && x0 + bw + 2 > b[0] && y0 < b[3] + 2 && y0 + bh + 2 > b[1]) { clash = true; break; }
       }
-      const [mx, my] = pos(c);
-      grp.sx += mx; grp.sy += my; grp.n++;
-    }
-
-    const fontSize = Math.min(18, Math.max(8, 11 / Math.sqrt(view.k)));
-    g.font = "700 " + fontSize + "px system-ui, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.lineJoin = "round";
-
-    for (const grp of groups.values()) {
-      if (grp.n < 3) continue;
-      const cx = grp.sx / grp.n;
-      const cy = grp.sy / grp.n;
-      if (cx < view.x - 80 || cx > view.x + 1000 / view.k + 80 ||
-          cy < view.y - 80 || cy > view.y + 1000 / view.k + 80) continue;
-
-      const label = "[" + grp.tag + "]";
-      g.lineWidth = 3 / view.k;
-      g.strokeStyle = "rgba(0,0,0,0.85)";
-      g.strokeText(label, cx, cy);
-      g.fillStyle = colour(grp.sample);
-      g.fillText(label, cx, cy);
+      if (clash) { g.restore(); continue; }
+      placed.push([x0, y0, x0 + bw, y0 + bh]);
+      const rgb = DOT_RGB[Math.abs(Number(hv.aid) || 0) % DOT_RGB.length];
+      const dotCol = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      const rad = bh / 2;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x0, y0, bw, bh, rad); else g.rect(x0, y0, bw, bh);
+      g.fillStyle = "rgba(14, 18, 14, 0.82)";
+      g.fill();
+      g.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.65)`;
+      g.lineWidth = 1;
+      g.stroke();
+      g.beginPath();
+      g.arc(x0 + (compact ? 6.5 : 8), sy, compact ? 2.4 : 3, 0, Math.PI * 2);
+      g.fillStyle = dotCol;
+      g.fill();
+      g.textAlign = "left";
+      g.textBaseline = "middle";
+      g.fillStyle = "#f4efe4";
+      g.fillText(tag, x0 + (compact ? 11 : 14), sy + 0.5);
+      if (!compact) {
+        g.font = "600 9.5px system-ui, sans-serif";
+        g.fillStyle = "rgba(240, 230, 210, 0.72)";
+        g.fillText(String(hv.n), x0 + 14 + tw + 5, sy + 0.5);
+      }
+      g.restore();
     }
   }
 
@@ -507,36 +543,20 @@ function updateHover(e) {
     const [mx, my] = pos(c), n = Math.hypot(mx - x, my - y);
     if (n < bd) { best = c; bd = n; }
   }
-  if (best !== hover) {
-    hover = best;
-    draw();
-  }
+  if (best !== hover) { hover = best; draw(); }
   const tip = $("tip");
-  if (!best) {
-    tip.style.display = "none";
-    return;
-  }
-  tip.textContent = (best.alliance_tag ? "[" + best.alliance_tag + "] " : "") + best.name +
-    " · " + best.x + "," + best.y;
+  if (!best) { tip.style.display = "none"; return; }
+  tip.textContent = (best.alliance_tag ? "[" + best.alliance_tag + "] " : "") + best.name + " · " + best.x + "," + best.y;
   tip.style.display = "block";
-
   const wrap = $("wrap").getBoundingClientRect();
-  const cx = e.clientX - wrap.left;
-  const cy = e.clientY - wrap.top;
-  const tw = tip.offsetWidth, th = tip.offsetHeight;
-  const pad = 8;
-
-  let left = cx + 14;
-  let top = cy - th - 10;
-
+  const cx = e.clientX - wrap.left, cy = e.clientY - wrap.top;
+  const tw = tip.offsetWidth, th = tip.offsetHeight, pad = 8;
+  let left = cx + 14, top = cy - th - 10;
   if (left + tw + pad > wrap.width) left = cx - tw - 14;
   if (top < pad) top = cy + 18;
-
   left = Math.max(pad, Math.min(left, wrap.width - tw - pad));
   top = Math.max(pad, Math.min(top, wrap.height - th - pad));
-
-  tip.style.left = left + "px";
-  tip.style.top = top + "px";
+  tip.style.left = left + "px"; tip.style.top = top + "px";
 }
 
 $("key").value = localStorage.getItem("key") || "";
@@ -546,9 +566,7 @@ $("load").onclick = load;
 $("scan").onclick = scan;
 $("server").onkeydown = e => { if (e.key === "Enter") load(); };
 for (const id of ["name", "alliance", "minlv", "maxpow", "open"]) $(id).oninput = scheduleFilter;
-$("copy").onclick = () => {
-  if (picked) navigator.clipboard.writeText(picked.x + "," + picked.y);
-};
+$("copy").onclick = () => { if (picked) navigator.clipboard.writeText(picked.x + "," + picked.y); };
 $("copyCity").onclick = () => {
   if (!picked) return;
   const nc = nearestCity(picked);
