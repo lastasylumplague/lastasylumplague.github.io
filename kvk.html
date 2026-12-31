@@ -66,6 +66,8 @@
   .zone-box label{display:flex;flex-direction:column;align-items:flex-start;gap:4px;font-size:12px;color:var(--dim)}
   .zone-box input{width:100%}
   .badge{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--line);font-size:11px;color:var(--accent);margin-left:6px}
+  .att-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 8px}
+  .att-head h2{margin:0}
   @media(max-width:760px){ body{padding:10px} }
 </style>
 </head>
@@ -136,6 +138,14 @@
   <small style="display:block;margin-top:6px">Example from the map: West zone block <b>491–515 × 509–542</b>. Royal Castle is always <b>500,500</b>.</small>
 </div>
 
+<div id="attendanceHost" class="card hidden" style="margin-top:12px">
+  <div class="att-head">
+    <h2 id="attTitle">Attendance <span class="help" title="Tick the members who are confirmed attending. Unticked members are left out of teams and go to the shield list in Option B.">?</span></h2>
+    <button id="attToggle" title="Collapse or expand the attendance list">Collapse</button>
+  </div>
+  <div id="attBody"></div>
+</div>
+
 <div id="output" class="hidden">
   <div class="tabs">
     <button data-opt="A" class="on" title="Peaceful KvK: castles and turrets only, no base hits">Option A · Peaceful</button>
@@ -193,11 +203,13 @@ const $ = id => document.getElementById(id);
 let members = [], squads = {}, attendance = {}, opt = "A";
 let zone = { turret: "W", minX: 491, maxX: 515, minY: 509, maxY: 542, edgeMode: false };
 let lastPlacements = { A: [], B: [] };
+let attCollapsed = false;
 
 const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
 squads = store("squads") || {};
 attendance = store("kvkAttendance") || {};
 zone = Object.assign(zone, store("kvkZone") || {});
+attCollapsed = store("kvkAttCollapsed") === true;
 
 const TURRETS = {
   W: { name: "West", x: 493, y: 502 },
@@ -302,14 +314,23 @@ function fillRoleSelects() {
   $("caller").value = $("caller").value || (members[0]?.uid || "");
 }
 
-let attendanceTableHost = null;
-function renderAttendanceTable() {
-  if (!attendanceTableHost) {
-    attendanceTableHost = document.createElement("div");
-    attendanceTableHost.className = "card";
-    attendanceTableHost.style.marginTop = "12px";
-    $("output").before(attendanceTableHost);
+function updateAttSummary() {
+  const attendingCount = members.filter(m => attendance[m.uid] === true).length;
+  const title = $("attTitle");
+  if (title) {
+    title.innerHTML = `Attendance <span class="help" title="Tick the members who are confirmed attending. Unticked members are left out of teams and go to the shield list in Option B.">?</span> <span class="badge">${attendingCount} / ${members.length} attending</span>`;
   }
+  const btn = $("attToggle");
+  const body = $("attBody");
+  if (!btn || !body) return;
+  body.classList.toggle("hidden", attCollapsed);
+  btn.textContent = attCollapsed ? "Show" : "Collapse";
+}
+
+function renderAttendanceTable() {
+  const host = $("attendanceHost");
+  const body = $("attBody");
+  host.classList.remove("hidden");
   const rows = [...members].sort((a,b) => a.name.localeCompare(b.name)).map(m => {
     const bs = bestSquad(m.uid);
     const checked = attendance[m.uid] === true;
@@ -324,20 +345,20 @@ function renderAttendanceTable() {
       </td>
     </tr>`;
   }).join("");
-  attendanceTableHost.innerHTML = `<h2 style="margin:0 0 8px">Attendance <span class="help" title="Tick the members who are confirmed attending. Unticked members are left out of teams and go to the shield list in Option B.">?</span></h2>
-    <div style="overflow:auto"><table>
-      <tr><th>Name</th><th class="num">Might</th><th class="num">Best squad</th><th class="num">Top tier</th><th style="text-align:center">Attending?</th></tr>
-      ${rows}
-    </table></div>`;
-  attendanceTableHost.querySelectorAll("input.att").forEach(cb => {
+  body.innerHTML = `<div style="overflow:auto"><table>
+    <tr><th>Name</th><th class="num">Might</th><th class="num">Best squad</th><th class="num">Top tier</th><th style="text-align:center">Attending?</th></tr>
+    ${rows}
+  </table></div>`;
+  body.querySelectorAll("input.att").forEach(cb => {
     cb.onchange = () => {
       attendance[cb.dataset.uid] = cb.checked;
       store("kvkAttendance", attendance);
+      updateAttSummary();
     };
   });
+  updateAttSummary();
 }
 
-// Generate spots inside [minX..maxX, minY..maxY], starting nearest to anchor, grid step 2
 function makeSlots(minX, maxX, minY, maxY, anchorX, anchorY, count) {
   const slots = [];
   for (let x = minX; x <= maxX; x += 2) {
@@ -346,7 +367,7 @@ function makeSlots(minX, maxX, minY, maxY, anchorX, anchorY, count) {
     }
   }
   slots.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
-  return slots.slice(0, count);
+  return slots.slice(0, Math.max(count, 1));
 }
 
 function assignPlacements(list, anchor, useOuterEdge) {
@@ -354,25 +375,23 @@ function assignPlacements(list, anchor, useOuterEdge) {
   const minY = Math.min(zone.minY, zone.maxY), maxY = Math.max(zone.minY, zone.maxY);
   const slots = makeSlots(minX, maxX, minY, maxY, anchor.x, anchor.y, list.length * 2 + 10);
   if (useOuterEdge && zone.edgeMode && list.length > 1) {
-    // Strongest get outer slots, weaker get inner slots
     const sortedByPower = [...list].sort((a,b) => b.bs.power - a.bs.power);
     const n = list.length;
     const half = Math.floor(slots.length / 2);
     const inner = slots.slice(0, half);
-    const outer = slots.slice(half).sort((a,b) => b.d - a.d); // furthest first
+    const outer = slots.slice(half).sort((a,b) => b.d - a.d);
     sortedByPower.forEach((m, i) => {
       if (i < Math.ceil(n / 2)) m.spot = outer[i] || slots[i];
-      else m.spot = inner[n - 1 - i] || inner[i - Math.ceil(n / 2)];
+      else m.spot = inner[n - 1 - i] || inner[Math.max(0, i - Math.ceil(n / 2))];
     });
   } else {
-    // Captains first (closest), then fillers outward
     list.forEach((m, i) => { m.spot = slots[i] || { x: anchor.x, y: anchor.y, d: 0 }; });
   }
   return list;
 }
 
-function buildPlacementTable(rows, targetId) {
-  const html = `<table>
+function buildPlacementTable(rows) {
+  return `<table>
     <tr><th>Name</th><th>Team / role</th><th class="num">Spot</th><th class="num">Dist</th><th class="num">Squad</th><th class="num">Tier</th></tr>
     ${rows.map(r => `<tr>
       <td>${escapeHtml(r.name)}</td>
@@ -383,7 +402,6 @@ function buildPlacementTable(rows, targetId) {
       <td class="num">T${r.bs.tier}</td>
     </tr>`).join("")}
   </table>`;
-  $(targetId).innerHTML = html;
 }
 
 function buildAssignments() {
@@ -450,11 +468,8 @@ function buildAssignments() {
 
   $("output").classList.remove("hidden");
 
-  // Target anchor: if turret chosen, place near that turret; castle teams anchored near Royal Castle edge toward turret
   const anchor = TURRETS[zone.turret];
-  const allCastle = [...teams.flat(), ...spareTeam];
 
-  // Assign spots inside zone block for each group
   const placementRows = [];
   teams.forEach((t, ti) => {
     assignPlacements(t, anchor, opt === "B");
@@ -466,6 +481,11 @@ function buildAssignments() {
   assignPlacements(spareTeam, anchor, opt === "B");
   spareTeam.forEach(m => placementRows.push({
     name: m.name, teamLabel: "Spare", role: m.role,
+    spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
+  }));
+  assignPlacements(turretTeam, anchor, false);
+  turretTeam.forEach(m => placementRows.push({
+    name: m.name, teamLabel: "Turret", role: m.role,
     spot: m.spot || { x: anchor.x, y: anchor.y, d: 0 }, bs: m.bs
   }));
 
@@ -509,9 +529,11 @@ function buildAssignments() {
     + teamCard(`Spare team (${spareTeam.length})`, spareTeam)
     + teamCard("Rest / turret", turretTeam);
 
+  const tableHtml = buildPlacementTable(placementRows);
+
   $("rolesA").innerHTML = roleHtml();
   $("teamsA").innerHTML = teamsHtml;
-  $("placementA").innerHTML = buildPlacementTable(placementRows, "placementA");
+  $("placementA").innerHTML = tableHtml;
 
   $("rolesB").innerHTML = roleHtml();
   $("teamsB").innerHTML = teamsHtml;
@@ -521,7 +543,7 @@ function buildAssignments() {
   $("defB").innerHTML = defCover.length
     ? defCover.map(m => `<div>${escapeHtml(m.name)} <span class="meta">${mil(m.bs.power)} · T${m.bs.tier} · ${m.spot ? m.spot.x + "," + m.spot.y : "—"}</span></div>`).join("")
     : "<small>No defence cover assigned.</small>";
-  $("placementB").innerHTML = buildPlacementTable(placementRows, "placementB");
+  $("placementB").innerHTML = tableHtml;
 
   $("shieldB").innerHTML = shieldList.length
     ? shieldList.map(m => `<div>${escapeHtml(m.name)} — ${!m.att ? "not attending" : "no squad data"} <span class="role backup">Shield</span></div>`).join("")
@@ -535,6 +557,11 @@ function buildAssignments() {
             <div style="margin-top:6px">Turret reinforcement: ${turretBucket.map(m => escapeHtml(m.name)).join(", ") || "—"}</div>`;
   };
   $("reinforceA").innerHTML = reinforcementBuckets();
+
+  // Minimise attendance once teams are built
+  attCollapsed = true;
+  store("kvkAttCollapsed", true);
+  updateAttSummary();
 
   status("Assignments built for Option " + opt + " (" + TURRETS[zone.turret].name + " turret).");
 }
@@ -555,6 +582,11 @@ function switchOpt() {
 }
 
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = switchOpt);
+$("attToggle").onclick = () => {
+  attCollapsed = !attCollapsed;
+  store("kvkAttCollapsed", attCollapsed);
+  updateAttSummary();
+};
 $("pw").value = localStorage.getItem("key") || "";
 $("load").onclick = loadRoster;
 $("refresh").onclick = refreshSquads;
