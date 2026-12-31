@@ -103,6 +103,7 @@
       <input id="minlv" type="number" placeholder="Min level">
       <input id="maxpow" type="number" placeholder="Max Might (M)">
     </div>
+    <input id="minkills" type="number" placeholder="Min kills">
     <label><input id="open" type="checkbox"> Hide shielded players</label>
     <div id="info">Click a dot, a city, or a name for details.</div>
     <div class="row">
@@ -272,7 +273,6 @@ async function scan() {
   finally { $("scan").disabled = false; }
 }
 
-// Tight-cluster hives only: adjacent cells (dx,dy in -1..1), ≥5 players, span ≤ 90 tiles
 function buildHives() {
   const cells = new Map();
   for (const c of shown) {
@@ -327,12 +327,16 @@ function scheduleFilter() { clearTimeout(filterTimer); filterTimer = setTimeout(
 
 function filter() {
   const q = $("name").value.trim().toLowerCase(), a = $("alliance").value;
-  const lv = Number($("minlv").value) || 0, max = Number($("maxpow").value) * 1e6 || Infinity;
+  const lv = Number($("minlv").value) || 0;
+  const max = Number($("maxpow").value) * 1e6 || Infinity;
+  const minKills = Number($("minkills").value) || 0;
   const open = $("open").checked;
   shown = cities.filter(c =>
     (!q || String(c.name).toLowerCase().includes(q)) &&
     (!a || c.alliance_tag === a) &&
-    (c.level || 0) >= lv && (c.power || 0) <= max &&
+    (c.level || 0) >= lv &&
+    (c.power || 0) <= max &&
+    (c.kills || 0) >= minKills &&
     (!open || !isShielded(c)));
 
   $("chip-count").textContent = shown.length + " shown";
@@ -427,7 +431,7 @@ function draw() {
     }
   }
 
-  // 3. Fixed city plates — all levels identically, sorted high-level first
+  // 3. Fixed city plates
   const cityEntries = Object.entries(mechCities)
     .filter(([id]) => (Number(id) >= 20000 ? 2 : 1) === era)
     .sort((a, b) => (b[1].level || 0) - (a[1].level || 0));
@@ -461,7 +465,7 @@ function draw() {
     g.restore();
   }
 
-  // 4. Hive tags — always try to show; if blocked by a city pill, nudge to a ring position
+  // 4. Hive tags with ring nudge
   const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
   const RING = [
     [0, 0],
@@ -495,7 +499,6 @@ function draw() {
     const x0 = chosen.x0, y0 = chosen.y0;
     const rgb = DOT_RGB[Math.abs(Number(hv.aid) || 0) % DOT_RGB.length];
 
-    // If we moved off-centre, draw a subtle leader line back to the cluster centre
     if (x0 + bw/2 !== p.x || y0 + bh/2 !== p.y) {
       g.beginPath();
       g.moveTo(p.x, p.y);
@@ -654,7 +657,7 @@ $("forget").onclick = () => { localStorage.removeItem("key"); $("key").value = "
 $("load").onclick = load;
 $("scan").onclick = scan;
 $("server").onkeydown = e => { if (e.key === "Enter") load(); };
-for (const id of ["name", "alliance", "minlv", "maxpow", "open"]) $(id).oninput = scheduleFilter;
+for (const id of ["name", "alliance", "minlv", "maxpow", "minkills", "open"]) $(id).oninput = scheduleFilter;
 $("copy").onclick = () => { if (picked) navigator.clipboard.writeText(picked.x + "," + picked.y); };
 $("copyCity").onclick = () => {
   if (!picked) return;
