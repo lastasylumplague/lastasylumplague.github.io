@@ -143,7 +143,7 @@
     <div class="chip" id="chip-server">No server loaded</div>
     <div class="chip" id="chip-count">0 shown</div>
   </div>
-  <div id="hud-hint" class="hud">Drag to pan · scroll to zoom · click a dot or city</div>
+  <div id="hud-hint" class="hud">Drag to pan · pinch/scroll to zoom · click a dot or city</div>
   <div id="legend"><h4>Alliances</h4><div id="legend-body"></div></div>
   <div id="tip"></div>
 </main>
@@ -207,32 +207,35 @@ async function loadStaticData() {
 
 function fitScale() {
   const r = cv.getBoundingClientRect();
-  return Math.min(r.width, r.height) / (1000 * 0.85);
+  return Math.min(r.width, r.height) / 1000;
 }
 function clampScale(s) {
   return Math.max(fitScale(), Math.min(40, Number(s) || fitScale()));
 }
 function tilePx() { return Math.max(0.5, cam.scale); }
 
+// Flat top-down north-up projection
 function worldToScreen(wx, wy) {
-  const r = cv.getBoundingClientRect(), s = tilePx() * 0.5;
-  const dx = wx - cam.x, dy = wy - cam.y;
-  return { x: (dx - dy) * s + r.width / 2, y: -(dx + dy) * s + r.height / 2 };
+  const r = cv.getBoundingClientRect(), s = tilePx();
+  return {
+    x: (wx - cam.x) * s + r.width / 2,
+    y: (cam.y - wy) * s + r.height / 2
+  };
 }
 function screenToWorld(sx, sy) {
-  const r = cv.getBoundingClientRect(), s = tilePx() * 0.5;
-  const u = (sx - r.width / 2) / s, v = -((sy - r.height / 2) / s);
-  return { x: (u + v) / 2 + cam.x, y: (v - u) / 2 + cam.y };
+  const r = cv.getBoundingClientRect(), s = tilePx();
+  return {
+    x: (sx - r.width / 2) / s + cam.x,
+    y: cam.y - (sy - r.height / 2) / s
+  };
 }
 
-// Fixed-city nearest lookup, filtered by current era
 function nearestCity(c) {
   if (!c || c.x == null) return null;
   let best = null, bd = Infinity;
   for (const [id, mc] of Object.entries(mechCities)) {
     const idN = Number(id);
-    const cityEra = idN >= 20000 ? 2 : 1;
-    if (cityEra !== era) continue;
+    if ((idN >= 20000 ? 2 : 1) !== era) continue;
     if (mc.kind === "stronghold") continue;
     const d = (mc.x - c.x) ** 2 + (mc.y - c.y) ** 2;
     if (d < bd) { bd = d; best = { id, name: mc.name, level: mc.level, x: mc.x, y: mc.y, dist: Math.sqrt(d) }; }
@@ -267,12 +270,9 @@ async function load() {
 
     cam = { x: 500, y: 500, scale: fitScale() };
     $("chip-server").textContent = "Server " + s + " · scanned " +
-      (scanned ? new Date(scanned * 1000).toLocaleString("en-GB") : "?") +
-      " · Era " + era;
+      (scanned ? new Date(scanned * 1000).toLocaleString("en-GB") : "?") + " · Era " + era;
     buildLegend(counts);
-    status("Server " + s + " loaded. " + cities.length + " bases, " +
-      Object.keys(mechCities).filter(id => (Number(id) >= 20000 ? 2 : 1) === era).length +
-      " fixed cities, " + Object.keys(mechTerritories).length + " polygons.");
+    status("Server " + s + " loaded. " + cities.length + " bases. Era " + era + ".");
     filter();
   } catch (e) { status(e.message); }
 }
@@ -443,15 +443,15 @@ function draw() {
     g.stroke();
   }
 
-  // 2. Player dots + shield bubbles
-  const size = Math.max(1.5, 5 / Math.sqrt(cam.scale));
+  // 2. Player dots + shields — constant screen size
+  const size = 4;
   for (const c of shown) {
     const p = worldToScreen(c.x, c.y);
     g.fillStyle = colour(c);
     g.fillRect(p.x - size/2, p.y - size/2, size, size);
     if (isShielded(c)) {
       g.beginPath();
-      g.arc(p.x, p.y, Math.max(size * 1.6, 5), 0, Math.PI*2);
+      g.arc(p.x, p.y, size * 1.6, 0, Math.PI*2);
       g.fillStyle = "rgba(140, 206, 255, 0.22)";
       g.fill();
       g.strokeStyle = "rgba(214, 242, 255, 0.92)";
@@ -492,7 +492,7 @@ function draw() {
     g.restore();
   }
 
-  // 4. Hive tags
+  // 4. Hive tags — count ALWAYS shown
   const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
   for (const hv of sorted) {
     const p = worldToScreen(hv.x, hv.y);
@@ -500,7 +500,7 @@ function draw() {
     g.save();
     g.font = compact ? "700 9px system-ui" : "800 11px system-ui";
     const tw = g.measureText(tag).width;
-    const nw = compact ? 0 : g.measureText(String(hv.n)).width + 6;
+    const nw = g.measureText(String(hv.n)).width + 6;
     const bw = tw + nw + (compact ? 14 : 18), bh = compact ? 15 : 21;
     const x0 = p.x - bw/2, y0 = p.y - bh/2;
     let clash = false;
@@ -522,11 +522,9 @@ function draw() {
     g.textAlign = "left"; g.textBaseline = "middle";
     g.fillStyle = "#f4efe4";
     g.fillText(tag, x0 + (compact ? 11 : 14), p.y + 0.5);
-    if (!compact) {
-      g.font = "600 9.5px system-ui";
-      g.fillStyle = "rgba(240,230,210,0.72)";
-      g.fillText(String(hv.n), x0 + 14 + tw + 5, p.y + 0.5);
-    }
+    g.font = "600 9.5px system-ui";
+    g.fillStyle = "rgba(240,230,210,0.72)";
+    g.fillText(String(hv.n), x0 + 14 + tw + 5, p.y + 0.5);
     g.restore();
   }
 
@@ -557,29 +555,56 @@ cv.addEventListener("wheel", e => {
   draw();
 }, { passive: false });
 
-let drag = null;
+let drag = null, pinch = null;
 const fingers = new Map();
+
 cv.onpointerdown = e => {
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   cv.setPointerCapture(e.pointerId);
-  if (fingers.size === 1) { drag = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y, moved: false }; cv.classList.add("grabbing"); }
-  else drag = null;
+  if (fingers.size === 1) {
+    drag = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y, moved: false };
+    cv.classList.add("grabbing");
+  } else if (fingers.size === 2) {
+    drag = null;
+    const pts = [...fingers.values()];
+    pinch = {
+      dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
+      scale: cam.scale,
+      cx: (pts[0].x + pts[1].x) / 2,
+      cy: (pts[0].y + pts[1].y) / 2
+    };
+  }
 };
+
 cv.onpointermove = e => {
   if (!fingers.has(e.pointerId)) { updateHover(e); return; }
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 2 && pinch) {
+    const pts = [...fingers.values()];
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+    const r = cv.getBoundingClientRect();
+    const mx = (pts[0].x + pts[1].x) / 2 - r.left;
+    const my = (pts[0].y + pts[1].y) / 2 - r.top;
+    const before = screenToWorld(mx, my);
+    cam.scale = clampScale(pinch.scale * (dist / pinch.dist));
+    const after = screenToWorld(mx, my);
+    cam.x += before.x - after.x;
+    cam.y += before.y - after.y;
+    draw();
+    return;
+  }
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-  const s = tilePx() * 0.5;
-  const du = -dx / s, dv = dy / s;
-  cam.x = drag.camX + (du + dv) / 2;
-  cam.y = drag.camY + (dv - du) / 2;
+  const s = tilePx();
+  cam.x = drag.camX - dx / s;
+  cam.y = drag.camY + dy / s;
   drag.moved = true;
   draw();
 };
+
 cv.onpointerup = e => {
-  if (drag && !drag.moved) {
+  if (drag && !drag.moved && fingers.size === 1) {
     const m = toMap(e);
     const wpt = screenToWorld(m.x, m.y);
     let best = null, bd = 14 / tilePx();
@@ -589,10 +614,19 @@ cv.onpointerup = e => {
     }
     if (best) select(best);
   }
-  fingers.delete(e.pointerId); drag = null;
+  fingers.delete(e.pointerId);
+  if (fingers.size < 2) pinch = null;
+  if (fingers.size === 0) drag = null;
   cv.classList.remove("grabbing");
 };
-cv.onpointercancel = e => { fingers.delete(e.pointerId); drag = null; cv.classList.remove("grabbing"); };
+
+cv.onpointercancel = e => {
+  fingers.delete(e.pointerId);
+  if (fingers.size < 2) pinch = null;
+  if (fingers.size === 0) drag = null;
+  cv.classList.remove("grabbing");
+};
+
 cv.onpointerleave = () => { hover = null; $("tip").style.display = "none"; draw(); };
 
 function updateHover(e) {
