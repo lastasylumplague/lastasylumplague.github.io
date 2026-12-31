@@ -55,6 +55,18 @@
     background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);
     padding:10px 12px;white-space:pre-line;font-size:13px;line-height:1.5;
   }
+  #list{
+    max-height:38vh;overflow:auto;border:1px solid var(--line);
+    border-radius:var(--radius);background:var(--panel-2);
+  }
+  .hit{
+    padding:7px 10px;border-bottom:1px solid var(--line);cursor:pointer;
+    display:flex;justify-content:space-between;gap:8px;font-size:13px;
+  }
+  .hit:last-child{border-bottom:0}
+  .hit:hover{background:#1d383f}
+  .hit .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hit .meta{color:var(--dim);flex:0 0 auto;font-variant-numeric:tabular-nums}
   #wrap{flex:1;position:relative;min-width:0;background:#141612}
   canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
   canvas.grabbing{cursor:grabbing}
@@ -68,6 +80,15 @@
     bottom:12px;left:14px;background:rgba(17,31,35,.85);border:1px solid var(--line);
     border-radius:999px;padding:5px 11px;backdrop-filter:blur(6px);
   }
+  #legend{
+    position:absolute;bottom:12px;right:14px;z-index:2;pointer-events:auto;
+    background:rgba(17,31,35,.9);border:1px solid var(--line);border-radius:var(--radius);
+    padding:10px 12px;font-size:12px;max-width:220px;max-height:40vh;overflow:auto;
+    backdrop-filter:blur(6px);
+  }
+  #legend h4{margin:0 0 6px;font-size:12px;color:var(--ink);font-weight:600}
+  #legend .lg{display:flex;align-items:center;gap:7px;padding:2px 0}
+  #legend .sw{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
   #tip{
     position:absolute;z-index:3;pointer-events:none;display:none;
     background:rgba(11,22,25,.95);border:1px solid var(--accent);border-radius:8px;
@@ -77,6 +98,8 @@
   @media(max-width:760px){
     body{flex-direction:column}
     #side{width:100%;flex:0 0 auto;height:52vh;border-right:0;border-bottom:1px solid var(--line)}
+    #list{max-height:22vh}
+    #legend{display:none}
   }
 </style>
 </head>
@@ -97,7 +120,7 @@
   </div>
 
   <div class="body">
-    <input id="name" placeholder="Search player name">
+    <input id="name" placeholder="Search player name (Enter to zoom & show)">
     <select id="alliance"><option value="">All alliances</option></select>
     <div class="row">
       <input id="minlv" type="number" placeholder="Min level">
@@ -105,11 +128,15 @@
     </div>
     <input id="minkills" type="number" placeholder="Min kills">
     <label><input id="open" type="checkbox"> Hide shielded players</label>
-    <div id="info">Click a dot, a city, or a name for details.</div>
+
+    <div id="info">Click a dot, a city, or a result below.</div>
+
     <div class="row">
       <button id="copy" disabled style="flex:1">Copy coords</button>
       <button id="copyCity" disabled style="flex:1">Copy + city</button>
     </div>
+    <small id="count"></small>
+    <div id="list"></div>
   </div>
 </aside>
 
@@ -119,7 +146,8 @@
     <div class="chip" id="chip-server">No server loaded</div>
     <div class="chip" id="chip-count">0 shown</div>
   </div>
-  <div id="hud-hint" class="hud">Drag to pan · pinch/scroll to zoom · click a dot or city</div>
+  <div id="hud-hint" class="hud">Drag to pan · pinch/scroll to zoom · click a dot or result</div>
+  <div id="legend"><h4>Alliances</h4><div id="legend-body"></div></div>
   <div id="tip"></div>
 </main>
 
@@ -142,7 +170,7 @@ const TERR_COLORS = [
   "#56d0ba","#5cb43d","#4f71bf","#b352ba","#cc6fcf","#c75647","#c68c39","#dec51f",
   "#56d0ba","#5cb43d","#4f71bf","#b352ba","#cc6fcf","#c75647","#c68c39","#dec51f"
 ];
-const HIVE_CELL = 28, HIVE_MIN = 5, HIVE_MAX_SPAN = 90;
+const HIVE_CELL = 28, HIVE_MIN = 5;
 
 const isShielded = c =>
   !!(Number(c.shielded) || c.shielded === true || Number(c.permanent_shield) || c.permanent_shield === true);
@@ -235,7 +263,7 @@ async function load() {
 
     scanned = d.scanned_at || 0;
     $("copy").disabled = true; $("copyCity").disabled = true;
-    $("info").textContent = "Click a dot, a city, or a name for details.";
+    $("info").textContent = "Click a dot, a city, or a result below.";
 
     const counts = new Map();
     for (const c of cities) if (c.alliance_tag) counts.set(c.alliance_tag, (counts.get(c.alliance_tag) || 0) + 1);
@@ -317,7 +345,7 @@ function buildHives() {
       if (p.y > maxY) maxY = p.y;
       sx += p.x; sy += p.y;
     }
-    if (maxX - minX > HIVE_MAX_SPAN || maxY - minY > HIVE_MAX_SPAN) continue;
+    if (maxX - minX > 90 || maxY - minY > 90) continue;
     hiveTags.push({ tag: grp.tag, aid: grp.aid, n, x: sx / n, y: sy / n });
   }
 }
@@ -340,12 +368,29 @@ function filter() {
     (!open || !isShielded(c)));
 
   $("chip-count").textContent = shown.length + " shown";
+  $("count").textContent = shown.length + " match · click a name below to zoom";
+
+  // Build clickable result list (max 100, highest kills first)
+  const rows = [...shown].sort((x, y) => (y.kills || 0) - (x.kills || 0)).slice(0, 100);
+  $("list").replaceChildren(...rows.map(c => {
+    const el = document.createElement("div"); el.className = "hit";
+    const nm = document.createElement("span"); nm.className = "nm";
+    nm.textContent = (isShielded(c) ? "🛡 " : "") + (c.alliance_tag ? "[" + c.alliance_tag + "] " : "") + c.name;
+    const meta = document.createElement("span"); meta.className = "meta";
+    meta.textContent = "Lv " + c.level + " · " + mil(c.power) + " · " + c.x + "," + c.y;
+    el.append(nm, meta);
+    el.onclick = () => focusCity(c);
+    return el;
+  }));
+
   buildHives();
   draw();
 }
 
-function focusPlayer(c) {
-  cam.x = c.x; cam.y = c.y; cam.scale = clampScale(Math.max(cam.scale, 14));
+function focusCity(c) {
+  cam.scale = clampScale(Math.max(cam.scale, 18));
+  cam.x = c.x;
+  cam.y = c.y;
   select(c);
 }
 
@@ -366,6 +411,16 @@ function select(c) {
   $("copy").disabled = false;
   $("copyCity").disabled = !nc;
   draw();
+}
+
+function searchAndFocus() {
+  const q = $("name").value.trim().toLowerCase();
+  if (!q) return;
+  const match = shown.find(c => String(c.name).toLowerCase() === q)
+             || shown.find(c => String(c.name).toLowerCase().includes(q));
+  if (!match) { status("No player matches \"" + $("name").value.trim() + "\"."); return; }
+  focusCity(match);
+  status("Centred on " + match.name + " at " + match.x + "," + match.y + ".");
 }
 
 function hexA(hex, a) {
@@ -392,7 +447,6 @@ function draw() {
   const compact = px < 3.2;
   const placed = [];
 
-  // 1. Territory polygons
   for (const [cid, entry] of Object.entries(mechTerritories)) {
     const idN = Number(cid);
     if ((idN >= 20000 ? 2 : 1) !== era) continue;
@@ -414,7 +468,6 @@ function draw() {
     g.stroke();
   }
 
-  // 2. Player dots + shields
   const size = 4;
   for (const c of shown) {
     const p = worldToScreen(c.x, c.y);
@@ -431,7 +484,6 @@ function draw() {
     }
   }
 
-  // 3. Fixed city plates
   const cityEntries = Object.entries(mechCities)
     .filter(([id]) => (Number(id) >= 20000 ? 2 : 1) === era)
     .sort((a, b) => (b[1].level || 0) - (a[1].level || 0));
@@ -465,7 +517,6 @@ function draw() {
     g.restore();
   }
 
-  // 4. Hive tags with ring nudge
   const sorted = [...hiveTags].sort((a, b) => b.n - a.n);
   const RING = [
     [0, 0],
@@ -528,7 +579,6 @@ function draw() {
     g.restore();
   }
 
-  // 5. Selection + hover rings
   if (picked) {
     const p = worldToScreen(picked.x, picked.y);
     g.strokeStyle = "#fff"; g.lineWidth = 2;
@@ -657,6 +707,7 @@ $("forget").onclick = () => { localStorage.removeItem("key"); $("key").value = "
 $("load").onclick = load;
 $("scan").onclick = scan;
 $("server").onkeydown = e => { if (e.key === "Enter") load(); };
+$("name").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); searchAndFocus(); } };
 for (const id of ["name", "alliance", "minlv", "maxpow", "minkills", "open"]) $(id).oninput = scheduleFilter;
 $("copy").onclick = () => { if (picked) navigator.clipboard.writeText(picked.x + "," + picked.y); };
 $("copyCity").onclick = () => {
