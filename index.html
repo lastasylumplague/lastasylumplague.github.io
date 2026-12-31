@@ -359,14 +359,29 @@ function draw() {
     g.beginPath(); g.moveTo(0, i); g.lineTo(1000, i); g.stroke();
   }
 
+  // Royal City
   g.fillStyle = "#ffd166";
   g.fillRect(495, 495, 10, 10);
 
   const size = Math.max(1.5, 5 / Math.sqrt(view.k));
+  const shieldR = Math.max(size * 1.15, 5 / Math.sqrt(view.k));
+
+  // Cities
   for (const c of shown) {
     const [mx, my] = pos(c);
     g.fillStyle = colour(c);
     g.fillRect(mx - size / 2, my - size / 2, size, size);
+  }
+
+  // Pale blue shield circles
+  g.strokeStyle = "rgba(173, 216, 230, 0.9)";
+  g.lineWidth = Math.max(1.1, 2 / view.k);
+  for (const c of shown) {
+    if (!isShielded(c)) continue;
+    const [mx, my] = pos(c);
+    g.beginPath();
+    g.arc(mx, my, shieldR, 0, Math.PI * 2);
+    g.stroke();
   }
 
   /* ── Alliance tags over clusters ─────────────────────── */
@@ -375,13 +390,12 @@ function draw() {
     for (const c of shown) {
       if (!c.alliance_tag) continue;
       let grp = groups.get(c.alliance_tag);
-      if (!grp) { grp = { tag: c.alliance_tag, sx: 0, sy: 0, n: 0, sample: c, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }; groups.set(c.alliance_tag, grp); }
+      if (!grp) {
+        grp = { tag: c.alliance_tag, sx: 0, sy: 0, n: 0, sample: c };
+        groups.set(c.alliance_tag, grp);
+      }
       const [mx, my] = pos(c);
       grp.sx += mx; grp.sy += my; grp.n++;
-      if (mx < grp.minX) grp.minX = mx;
-      if (my < grp.minY) grp.minY = my;
-      if (mx > grp.maxX) grp.maxX = mx;
-      if (my > grp.maxY) grp.maxY = my;
     }
 
     const fontSize = Math.min(18, Math.max(8, 11 / Math.sqrt(view.k)));
@@ -394,8 +408,8 @@ function draw() {
       if (grp.n < 3) continue;
       const cx = grp.sx / grp.n;
       const cy = grp.sy / grp.n;
-      // Skip labels that are way off-screen
-      if (cx < view.x - 80 || cx > view.x + 1000 / view.k + 80 || cy < view.y - 80 || cy > view.y + 1000 / view.k + 80) continue;
+      if (cx < view.x - 80 || cx > view.x + 1000 / view.k + 80 ||
+          cy < view.y - 80 || cy > view.y + 1000 / view.k + 80) continue;
 
       const label = "[" + grp.tag + "]";
       g.lineWidth = 3 / view.k;
