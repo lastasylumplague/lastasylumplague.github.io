@@ -11,18 +11,12 @@
     --warn:#f87171; --ok:#4ade80; --radius:10px;
   }
   *{box-sizing:border-box}
-  body{
-    margin:0;padding:14px;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-    background:var(--bg);color:var(--ink);
-  }
+  body{margin:0;padding:14px;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
   a{color:var(--accent);text-decoration:none}
   a:hover{text-decoration:underline}
   .bar,.nav{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
   .nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}
-  input,select,button{
-    font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);
-    border-radius:8px;padding:7px 9px;outline:none;
-  }
+  input,select,button{font:inherit;color:inherit;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;outline:none}
   input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(95,220,210,.15)}
   button{cursor:pointer;transition:background .15s,border-color .15s}
   button:hover:not(:disabled){border-color:var(--accent);background:#1a3238}
@@ -42,38 +36,33 @@
   section{display:none;margin-top:12px}
   section.on{display:block}
   #status{display:inline-block;margin-left:6px}
-  .note{
-    background:var(--panel-2);border-left:3px solid var(--accent);
-    padding:8px 12px;border-radius:6px;margin:8px 0;font-size:13px;
-  }
+  .note{background:var(--panel-2);border-left:3px solid var(--accent);padding:8px 12px;border-radius:6px;margin:8px 0;font-size:13px}
   .note.warn{border-left-color:var(--warn)}
   .note.yellow{border-left-color:#eab308}
-
-  /* ── Roster card list ─────────────────────────────────── */
   .roster-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
   .roster-list{display:flex;flex-direction:column;gap:10px}
-  .mcard{
-    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
-    padding:10px 12px;
-  }
-  .mcard-head{
-    display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;
-    font-size:13px;
-  }
+  .mcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px}
+  .mcard-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;font-size:13px}
   .mcard-name{font-weight:700;font-size:15px;color:var(--ink)}
   .mcard-meta{color:var(--dim);font-size:12px}
   .mcard-meta b{color:var(--ink);font-weight:600}
   .squads{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin-top:8px}
-  .squad-box{
-    background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
-    padding:8px 10px;font-size:12px;line-height:1.4;
-  }
+  .squad-box{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.4}
   .squad-box .sq-head{display:flex;justify-content:space-between;gap:8px;font-weight:700;color:var(--accent)}
   .squad-box .sq-pow{color:var(--ink);font-variant-numeric:tabular-nums}
   .hero-list{margin:5px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px}
   .hero-list li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:1px 7px;font-size:11px;color:var(--ink)}
   .troop-line{color:var(--dim);font-size:11px;margin-top:4px}
   .mcard-empty{color:var(--dim);font-size:12px;margin-top:6px;font-style:italic}
+  .tf-sections{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+  @media(max-width:900px){.tf-sections{grid-template-columns:1fr}}
+  .tf-col{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px}
+  .tf-col h3{margin:0 0 8px;font-size:15px;color:var(--accent);display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .tf-card{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
+  .tf-card h4{margin:0 0 4px;font-size:12px;color:var(--ink);font-weight:700}
+  .tf-card .tf-obj{color:var(--dim);font-size:11px;margin-bottom:4px}
+  .tf-card ul{margin:0;padding-left:18px}
+  .tf-output{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;line-height:1.55}
 </style>
 </head>
 <body>
@@ -117,9 +106,22 @@
 </section>
 
 <section id="elixir">
-  <div class="bar"><button id="draft">Draft teams</button><button id="copy">Copy teams</button></div>
-  <small>Set who can play (Either, A, B or Out), then press Draft. Change anyone's team afterwards.</small>
+  <div class="note">
+    <b>Elixir Scramble — 20 players per match (Team A &amp; Team B separate)</b><br>
+    <b>Objective Priority:</b> 1. Observation (+10%) · 2. Workshop · 3. Portal · 4. Healing Tents · 5. War Relics · 6. Cursed Altar · 7. Castle.<br>
+    <b>Squads per team:</b> A Mobile Strike (4) · B Portal (3) · C Observation (3) · D Workshop (3) · E Healing Tents (3) · F Flexible Support (4).
+  </div>
+  <div class="bar">
+    <button id="draft" class="primary">Draft A &amp; B (20 each)</button>
+    <button id="seedTF">Seed 6 Squads (both)</button>
+    <button id="copyA">Copy Team A</button>
+    <button id="copyB">Copy Team B</button>
+    <button id="copyBoth">Copy Both</button>
+  </div>
   <div class="scroll" id="elixirT" style="margin-top:10px"></div>
+  <div class="tf-sections" id="tfSummary"></div>
+  <h3 style="margin:14px 0 6px;font-size:14px;color:var(--dim)">Copy/Paste output</h3>
+  <div class="tf-output" id="tfOutput">Draft teams, seed or adjust squads, then copy.</div>
 </section>
 
 <section id="kvk">
@@ -139,15 +141,9 @@ const $ = id => document.getElementById(id);
 
 const DIFFICULTY = [
   null,
-  { lv: 13, might: 2.4e6 },
-  { lv: 16, might: 3.3e6 },
-  { lv: 16, might: 4.2e6 },
-  { lv: 17, might: 6.1e6 },
-  { lv: 19, might: 8.0e6 },
-  { lv: 21, might: 11.5e6 },
-  { lv: 23, might: 14.0e6 },
-  { lv: 25, might: 17.4e6 },
-  { lv: 26, might: 20.2e6 },
+  { lv: 13, might: 2.4e6 }, { lv: 16, might: 3.3e6 }, { lv: 16, might: 4.2e6 },
+  { lv: 17, might: 6.1e6 }, { lv: 19, might: 8.0e6 }, { lv: 21, might: 11.5e6 },
+  { lv: 23, might: 14.0e6 }, { lv: 25, might: 17.4e6 }, { lv: 26, might: 20.2e6 },
   { lv: 27, might: 24.5e6 }
 ];
 
@@ -156,9 +152,19 @@ const MUTATION_TEXT_9_10 =
   "Normal — Warden: At Wave 4/8/12/16/20, 20% of troops (max 8) transform into a Warden and attack.\n" +
   "Advanced — Rabid Warden: When Warden launches an attack, 30% chance (max 3) to transform into a Rabid Warden with enhanced rewards.";
 
+const SQUAD_META = [
+  { key: "A", title: "Squad A — Mobile Strike Force", size: 4, obj: "Float · Break defences · Capture · Port high-level players · Lead Castle assault" },
+  { key: "B", title: "Squad B — Migration Portal", size: 3, obj: "Capture & hold Portal · Strong garrison · Coordinate relocations · Rapid response" },
+  { key: "C", title: "Squad C — Observation", size: 3, obj: "Capture & maintain Observation Platform" },
+  { key: "D", title: "Squad D — Workshop", size: 3, obj: "Capture our Workshop & defend continuous scoring" },
+  { key: "E", title: "Squad E — Healing Tents", size: 3, obj: "Secure Healing Tents & provide support" },
+  { key: "F", title: "Squad F — Flexible Support", size: 4, obj: "Reinforce captures & defence · Gather resources · Fill gaps" }
+];
+
 let members = [], teams = {};
 const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
 let squads = store("squads") || {}, avail = store("avail") || {};
+teams = store("elixirSquads") || {};
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
 const when = s => s ? new Date((s > 1e12 ? s : s * 1000)).toLocaleString("en-GB", {timeZone:"Europe/London", day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit"}) : "?";
@@ -216,11 +222,8 @@ function renderSquadBox(q) {
   const heroes = (q.heroes || []).map(h => `<li>${escapeHtml(h.name || "?")} ★${h.tier ?? "?"}</li>`).join("");
   let troopStr = "";
   const tr = q.troops || {};
-  if (Array.isArray(tr)) {
-    troopStr = tr.map(x => `T${x.tier ?? "?"}: ${Number(x.count || 0).toLocaleString()}`).join(" · ");
-  } else {
-    troopStr = Object.entries(tr).map(([k, v]) => `${k}: ${Number(v).toLocaleString()}`).join(" · ");
-  }
+  if (Array.isArray(tr)) troopStr = tr.map(x => `T${x.tier ?? "?"}: ${Number(x.count || 0).toLocaleString()}`).join(" · ");
+  else troopStr = Object.entries(tr).map(([k, v]) => `${k}: ${Number(v).toLocaleString()}`).join(" · ");
   return `<div class="squad-box">
     <div class="sq-head"><span>Squad ${q.squad ?? "?"}</span><span class="sq-pow">${mil(q.power)}</span></div>
     ${heroes ? `<ul class="hero-list">${heroes}</ul>` : ""}
@@ -235,9 +238,7 @@ function renderRoster() {
   let list = members.filter(m => !q || String(m.name).toLowerCase().includes(q));
   if (sortByPower) list = [...list].sort((a, b) => info(b.uid).best - info(a.uid).best);
   else list = [...list].sort((a, b) => String(a.name).localeCompare(String(b.name)));
-
   $("rcount").textContent = list.length + " shown";
-
   $("rosterList").replaceChildren(...list.map(m => {
     const i = info(m.uid);
     const el = document.createElement("div"); el.className = "mcard";
@@ -252,8 +253,7 @@ function renderRoster() {
         <span class="mcard-meta">Shield <b>${m.shielding == null ? "?" : Number(m.shielding) ? "Yes" : "No"}</b></span>
         <span class="mcard-meta">Coords <b>${m.x},${m.y}</b></span>
       </div>
-      ${sqList.length
-        ? `<div class="squads">${sqList.map(renderSquadBox).join("")}</div>`
+      ${sqList.length ? `<div class="squads">${sqList.map(renderSquadBox).join("")}</div>`
         : `<div class="mcard-empty">No squad data yet — press Refresh squads.</div>`}
     `;
     return el;
@@ -301,36 +301,26 @@ function siege() {
   const def = DIFFICULTY[diff];
   const need = Number($("need").value) || 100;
   const line = def.might * need / 100;
-
   $("siegeMeta").innerHTML =
     `Difficulty <b>${diff}</b> · Territory level <b>${def.lv}</b> · Enemy Might <b>${mil(def.might)}</b> · one-hit line <b>${mil(line)}</b> (${need}%) · double-hit line <b>${mil(line * 2)}</b>`;
-
   const mut = $("siegeMutation");
   if (diff >= 9) { mut.hidden = false; mut.textContent = MUTATION_TEXT_9_10; }
   else mut.hidden = true;
-
   const list = members.map(m => ({ m, ...info(m.uid) }));
   const rows = list.sort((a, b) => a.best - b.best).map(p => {
     const lvlOk = (p.m.level || 0) >= def.lv;
-    if (!lvlOk) {
-      return [p.m.name, p.m.level, num(p.m.power), "?", "?",
+    if (!lvlOk) return [p.m.name, p.m.level, num(p.m.power), "?", "?",
         { t: "Level too low (need " + def.lv + ")", c: "bad", v: 0 }, ""];
-    }
     const s1 = p.best, s2 = p.second;
     const canOne = s1 >= line;
     const canTwo = (s1 >= line && s2 >= line) || (s1 + s2 >= line * 2 && Math.max(s1, s2) >= line);
-
     let statusCell, note = "";
     if (!s1) statusCell = { t: "No squad data", v: 1 };
     else if (!canOne) statusCell = { t: "Needs help", c: "bad", v: 0 };
     else if (!canTwo) { statusCell = { t: "1 squad only", c: "warn", v: 1 }; note = "Needs 2nd squad for waves 17–20"; }
     else statusCell = { t: "Ready (2 squads)", c: "ok", v: 2 };
-
-    return [p.m.name, p.m.level, num(p.m.power),
-      s1 ? num(s1) : "?", s2 ? num(s2) : "?",
-      statusCell, note];
+    return [p.m.name, p.m.level, num(p.m.power), s1 ? num(s1) : "?", s2 ? num(s2) : "?", statusCell, note];
   });
-
   table("siegeT", ["Name","Sanctuary","Might","Squad 1","Squad 2","Status","Note"], rows);
 }
 
@@ -341,15 +331,63 @@ function pick(options, value, onchange) {
   return { el: s, v: value };
 }
 
+function saveTeams() { store("elixirSquads", teams); }
+
 function elixir() {
   const rows = [...members].sort((a, b) => info(b.uid).best - info(a.uid).best).map(m => [
-    m.name, info(m.uid).best ? num(info(m.uid).best) : "?",
+    m.name,
+    info(m.uid).best ? num(info(m.uid).best) : "?",
     pick(["Either","A","B","Out"], avail[m.uid] || "Either", v => { avail[m.uid] = v; store("avail", avail); }),
-    pick(["-","A","B"], teams[m.uid]?.team || "-", v => { teams[m.uid] = { team: v, role: teams[m.uid]?.role || "Main" }; }),
-    pick(["-","Main","Sub","Portal defence","Camps"], teams[m.uid]?.role || "-",
-      v => { teams[m.uid] = { team: teams[m.uid]?.team || "-", role: v }; })
+    pick(["-","A","B"], teams[m.uid]?.team || "-", v => {
+      teams[m.uid] = { ...(teams[m.uid] || {}), team: v, squad: (teams[m.uid]?.squad && teams[m.uid].squad !== "-") ? teams[m.uid].squad : "F" };
+      saveTeams(); renderTFSummary();
+    }),
+    pick(["-","A","B","C","D","E","F"], teams[m.uid]?.squad || "-", v => {
+      teams[m.uid] = { ...(teams[m.uid] || {}), team: teams[m.uid]?.team || "-", squad: v };
+      saveTeams(); renderTFSummary();
+    })
   ]);
-  table("elixirT", ["Name","Best squad","Can play","Team","Role"], rows);
+  table("elixirT", ["Name","Best squad","Can play","Team","Squad (A–F)"], rows);
+  renderTFSummary();
+}
+
+function renderTFSummary() {
+  const box = $("tfSummary");
+  if (!box) return;
+  const groups = { A: {}, B: {} };
+  for (const k of ["A","B"]) for (const sq of SQUAD_META) groups[k][sq.key] = [];
+  for (const m of members) {
+    const t = teams[m.uid];
+    if (!t || !["A","B"].includes(t.team)) continue;
+    const sq = t.squad && t.squad !== "-" ? t.squad : null;
+    if (sq && groups[t.team][sq]) groups[t.team][sq].push(m.name);
+  }
+  box.innerHTML = ["A","B"].map(k => {
+    const total = SQUAD_META.reduce((s, sq) => s + groups[k][sq.key].length, 0);
+    const cards = SQUAD_META.map(sq => {
+      const names = groups[k][sq.key];
+      return `<div class="tf-card">
+        <h4>${sq.title} <span style="color:var(--dim);font-weight:400">(${names.length}/${sq.size})</span></h4>
+        <div class="tf-obj">${sq.obj}</div>
+        <ul>${names.length ? names.map(n => `<li>${escapeHtml(n)}</li>`).join("") : "<li><small>—</small></li>"}</ul>
+      </div>`;
+    }).join("");
+    return `<div class="tf-col"><h3>Team ${k} <span style="font-size:11px;color:var(--dim)">${total}/20 assigned</span></h3>${cards}</div>`;
+  }).join("");
+}
+
+function seedTaskForces(redraw = true) {
+  for (const k of ["A","B"]) {
+    const list = members.filter(m => teams[m.uid]?.team === k)
+      .sort((a, b) => info(b.uid).best - info(a.uid).best);
+    // Order: A(4 highest), B(3 next), C(3), D(3), E(3), F(4 flexible)
+    const order = ["A","A","A","A","B","B","B","C","C","C","D","D","D","E","E","E","F","F","F","F"];
+    list.forEach((m, i) => {
+      teams[m.uid] = { team: k, squad: order[i] || "F" };
+    });
+  }
+  saveTeams();
+  if (redraw) { elixir(); status("Seeded 6 squads (A–F) for both Team A and Team B."); }
 }
 
 function draft() {
@@ -361,27 +399,50 @@ function draft() {
   for (const m of [...fixed, ...order.filter(m => !fixed.includes(m))]) {
     let k = avail[m.uid] === "A" || avail[m.uid] === "B" ? avail[m.uid] : null;
     if (!k) {
-      const open = ["A","B"].filter(x => t[x].list.length < 30);
+      const open = ["A","B"].filter(x => t[x].list.length < 20);
       k = open.sort((x, y) => t[x].list.length >= 20 ? 1 : t[y].list.length >= 20 ? -1 : t[x].power - t[y].power)[0];
     }
-    if (!k || t[k].list.length >= 30) continue;
+    if (!k || t[k].list.length >= 20) continue;
     t[k].list.push(m); t[k].power += info(m.uid).best;
   }
   for (const k of ["A","B"]) {
     t[k].list.sort((a, b) => info(b.uid).best - info(a.uid).best);
-    t[k].list.forEach((m, i) => {
-      const mains = Math.min(20, t[k].list.length);
-      teams[m.uid] = { team: k, role: i >= 20 ? "Sub" : i === 0 ? "Portal defence" : i >= mains - 4 ? "Camps" : "Main" };
-    });
+    const order = ["A","A","A","A","B","B","B","C","C","C","D","D","D","E","E","E","F","F","F","F"];
+    t[k].list.forEach((m, i) => { teams[m.uid] = { team: k, squad: order[i] || "F" }; });
   }
+  saveTeams();
   elixir();
-  status("Team A best squads: " + mil(t.A.power) + ". Team B: " + mil(t.B.power) + ".");
+  status("Drafted A (" + t.A.list.length + "/20) and B (" + t.B.list.length + "/20) with 6 squads each.");
 }
 
-function copyTeams() {
-  const text = ["A","B"].map(k => "Team " + k + "\n" + members.filter(m => teams[m.uid]?.team === k)
-    .map(m => "- " + m.name + " (" + teams[m.uid].role + ")").join("\n")).join("\n\n");
-  navigator.clipboard.writeText(text); status("Teams copied.");
+function formatTeam(k) {
+  const lines = [];
+  lines.push("ELIXIR SCRAMBLE — TEAM " + k);
+  lines.push("Objective priority: 1 Observation (+10%) · 2 Workshop · 3 Portal · 4 Healing Tents · 5 War Relics · 6 Cursed Altar · 7 Castle");
+  lines.push("");
+  for (const sq of SQUAD_META) {
+    const names = members.filter(m => teams[m.uid]?.team === k && teams[m.uid]?.squad === sq.key).map(m => m.name);
+    lines.push(`${sq.title} (${names.length}/${sq.size})`);
+    lines.push(sq.obj);
+    lines.push(names.length ? names.join(", ") + "." : "—");
+    lines.push("");
+  }
+  lines.push("Timeline (30m): -5 prep · 0–3 capture · 3–10 control · 10–13 main assault · 13–20 consolidation · 20–30 final push.");
+  lines.push("Rules: Follow assigned role · Don't abandon buildings without instruction · Use Portal strategically · Heal at Tents · Watch alliance chat · Focus objectives.");
+  return lines.join("\n").trim();
+}
+
+function copyTeam(k) {
+  const text = formatTeam(k);
+  $("tfOutput").textContent = text;
+  navigator.clipboard.writeText(text);
+  status("Copied Team " + k + " 6-squad plan.");
+}
+function copyBoth() {
+  const text = formatTeam("A") + "\n\n" + "=".repeat(40) + "\n\n" + formatTeam("B");
+  $("tfOutput").textContent = text;
+  navigator.clipboard.writeText(text);
+  status("Copied both Team A and Team B 6-squad plans.");
 }
 
 async function history() {
@@ -415,10 +476,7 @@ async function history() {
   } catch (e) { status(e.message); }
 }
 
-DIFFICULTY.forEach((d, i) => {
-  if (!d) return;
-  $("level").add(new Option(`${i} — Lv ${d.lv} · ${mil(d.might)}`, i));
-});
+DIFFICULTY.forEach((d, i) => { if (d) $("level").add(new Option(`${i} — Lv ${d.lv} · ${mil(d.might)}`, i)); });
 $("level").value = "5";
 
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
@@ -433,7 +491,10 @@ $("rsort").onchange = renderRoster;
 $("level").onchange = siege;
 $("need").oninput = siege;
 $("draft").onclick = draft;
-$("copy").onclick = copyTeams;
+$("seedTF").onclick = () => seedTaskForces(true);
+$("copyA").onclick = () => copyTeam("A");
+$("copyB").onclick = () => copyTeam("B");
+$("copyBoth").onclick = copyBoth;
 $("hist").onclick = history;
 $("from").valueAsDate = new Date(Date.now() - 2 * 864e5);
 $("to").valueAsDate = new Date();
