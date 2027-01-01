@@ -62,6 +62,9 @@
   .tf-card h4{margin:0 0 4px;font-size:12px;color:var(--ink);font-weight:700}
   .tf-card .tf-obj{color:var(--dim);font-size:11px;margin-bottom:4px}
   .tf-card ul{margin:0;padding-left:18px}
+  .subs-box{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;margin-top:8px}
+  .subs-box h4{margin:0 0 4px;font-size:12px;color:#eab308}
+  .subs-box ul{margin:0;padding-left:18px}
   .tf-output{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;line-height:1.55}
 </style>
 </head>
@@ -107,12 +110,13 @@
 
 <section id="elixir">
   <div class="note">
-    <b>Elixir Scramble — 20 players per match (Team A &amp; Team B separate)</b><br>
+    <b>Elixir Scramble — 20 Main + Subs per Team (Team A &amp; Team B separate)</b><br>
     <b>Objective Priority:</b> 1. Observation (+10%) · 2. Workshop · 3. Portal · 4. Healing Tents · 5. War Relics · 6. Cursed Altar · 7. Castle.<br>
-    <b>Squads per team:</b> A Mobile Strike (4) · B Portal (3) · C Observation (3) · D Workshop (3) · E Healing Tents (3) · F Flexible Support (4).
+    <b>Squads:</b> A Mobile Strike (4) · B Portal (3) · C Observation (3) · D Workshop (3) · E Healing Tents (3) · F Flexible Support (4).<br>
+    <b>Subs</b> cover a specific squad (replacement priority: A→highest Might, B→next strong, C→defender, D→building defender, E→support, F→flexible).
   </div>
   <div class="bar">
-    <button id="draft" class="primary">Draft A &amp; B (20 each)</button>
+    <button id="draft" class="primary">Draft Main 20 + Subs (A &amp; B)</button>
     <button id="seedTF">Seed 6 Squads (both)</button>
     <button id="copyA">Copy Team A</button>
     <button id="copyB">Copy Team B</button>
@@ -153,18 +157,18 @@ const MUTATION_TEXT_9_10 =
   "Advanced — Rabid Warden: When Warden launches an attack, 30% chance (max 3) to transform into a Rabid Warden with enhanced rewards.";
 
 const SQUAD_META = [
-  { key: "A", title: "Squad A — Mobile Strike Force", size: 4, obj: "Float · Break defences · Capture · Port high-level players · Lead Castle assault" },
-  { key: "B", title: "Squad B — Migration Portal", size: 3, obj: "Capture & hold Portal · Strong garrison · Coordinate relocations · Rapid response" },
-  { key: "C", title: "Squad C — Observation", size: 3, obj: "Capture & maintain Observation Platform" },
-  { key: "D", title: "Squad D — Workshop", size: 3, obj: "Capture our Workshop & defend continuous scoring" },
-  { key: "E", title: "Squad E — Healing Tents", size: 3, obj: "Secure Healing Tents & provide support" },
-  { key: "F", title: "Squad F — Flexible Support", size: 4, obj: "Reinforce captures & defence · Gather resources · Fill gaps" }
+  { key: "A", title: "Squad A — Mobile Strike Force", size: 4, obj: "Float · Break defences · Capture · Port high-level players · Lead Castle assault", subRole: "Highest-Might available reserve" },
+  { key: "B", title: "Squad B — Migration Portal", size: 3, obj: "Capture & hold Portal · Strong garrison · Coordinate relocations · Rapid response", subRole: "Next-highest strong player" },
+  { key: "C", title: "Squad C — Observation", size: 3, obj: "Capture & maintain Observation Platform", subRole: "Strongest available defender" },
+  { key: "D", title: "Squad D — Workshop", size: 3, obj: "Capture our Workshop & defend continuous scoring", subRole: "Next available building defender" },
+  { key: "E", title: "Squad E — Healing Tents", size: 3, obj: "Secure Healing Tents & provide support", subRole: "Available support player" },
+  { key: "F", title: "Squad F — Flexible Support", size: 4, obj: "Reinforce captures & defence · Gather resources · Fill gaps", subRole: "Any available flexible player" }
 ];
 
-let members = [], teams = {};
+let members = [], elixir = {};
 const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
 let squads = store("squads") || {}, avail = store("avail") || {};
-teams = store("elixirSquads") || {};
+elixir = store("elixirPlan") || {};
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
 const when = s => s ? new Date((s > 1e12 ? s : s * 1000)).toLocaleString("en-GB", {timeZone:"Europe/London", day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit"}) : "?";
@@ -273,7 +277,7 @@ async function load() {
     }));
     localStorage.setItem("key", $("pw").value);
     status(members.length + " members loaded. Press Refresh squads to update squads.");
-    renderRoster(); siege(); elixir();
+    renderRoster(); siege(); renderElixir();
   } catch (e) { status(e.message); }
 }
 
@@ -293,7 +297,7 @@ async function refresh() {
   }
   await Promise.all([worker(), worker(), worker()]);
   store("squads", squads); $("refresh").disabled = false;
-  renderRoster(); siege(); elixir();
+  renderRoster(); siege(); renderElixir();
 }
 
 function siege() {
@@ -331,23 +335,31 @@ function pick(options, value, onchange) {
   return { el: s, v: value };
 }
 
-function saveTeams() { store("elixirSquads", teams); }
+function saveElixir() { store("elixirPlan", elixir); }
 
-function elixir() {
-  const rows = [...members].sort((a, b) => info(b.uid).best - info(a.uid).best).map(m => [
-    m.name,
-    info(m.uid).best ? num(info(m.uid).best) : "?",
-    pick(["Either","A","B","Out"], avail[m.uid] || "Either", v => { avail[m.uid] = v; store("avail", avail); }),
-    pick(["-","A","B"], teams[m.uid]?.team || "-", v => {
-      teams[m.uid] = { ...(teams[m.uid] || {}), team: v, squad: (teams[m.uid]?.squad && teams[m.uid].squad !== "-") ? teams[m.uid].squad : "F" };
-      saveTeams(); renderTFSummary();
-    }),
-    pick(["-","A","B","C","D","E","F"], teams[m.uid]?.squad || "-", v => {
-      teams[m.uid] = { ...(teams[m.uid] || {}), team: teams[m.uid]?.team || "-", squad: v };
-      saveTeams(); renderTFSummary();
-    })
-  ]);
-  table("elixirT", ["Name","Best squad","Can play","Team","Squad (A–F)"], rows);
+function renderElixir() {
+  const rows = [...members].sort((a, b) => info(b.uid).best - info(a.uid).best).map(m => {
+    const e = elixir[m.uid] || {};
+    const statusVal = e.role || "-"; // "Main", "Sub", "-"
+    return [
+      m.name,
+      info(m.uid).best ? num(info(m.uid).best) : "?",
+      pick(["Either","A","B","Out"], avail[m.uid] || "Either", v => { avail[m.uid] = v; store("avail", avail); }),
+      pick(["-","A","B"], e.team || "-", v => {
+        elixir[m.uid] = { ...(elixir[m.uid] || {}), team: v };
+        saveElixir(); renderTFSummary();
+      }),
+      pick(["-","Main","Sub"], statusVal, v => {
+        elixir[m.uid] = { ...(elixir[m.uid] || {}), role: v };
+        saveElixir(); renderTFSummary();
+      }),
+      pick(["-","A","B","C","D","E","F"], e.squad || "-", v => {
+        elixir[m.uid] = { ...(elixir[m.uid] || {}), squad: v };
+        saveElixir(); renderTFSummary();
+      })
+    ];
+  });
+  table("elixirT", ["Name","Best squad","Can play","Team","Main/Sub","Squad / Replaces"], rows);
   renderTFSummary();
 }
 
@@ -355,64 +367,90 @@ function renderTFSummary() {
   const box = $("tfSummary");
   if (!box) return;
   const groups = { A: {}, B: {} };
+  const subs = { A: [], B: [] };
   for (const k of ["A","B"]) for (const sq of SQUAD_META) groups[k][sq.key] = [];
   for (const m of members) {
-    const t = teams[m.uid];
-    if (!t || !["A","B"].includes(t.team)) continue;
-    const sq = t.squad && t.squad !== "-" ? t.squad : null;
-    if (sq && groups[t.team][sq]) groups[t.team][sq].push(m.name);
+    const e = elixir[m.uid];
+    if (!e || !["A","B"].includes(e.team)) continue;
+    if (e.role === "Sub") {
+      subs[e.team].push({ name: m.name, squad: e.squad || "-" });
+    } else if (e.role === "Main") {
+      const sq = e.squad && e.squad !== "-" ? e.squad : "F";
+      if (groups[e.team][sq]) groups[e.team][sq].push(m.name);
+    }
   }
   box.innerHTML = ["A","B"].map(k => {
-    const total = SQUAD_META.reduce((s, sq) => s + groups[k][sq.key].length, 0);
+    const mainTotal = SQUAD_META.reduce((s, sq) => s + groups[k][sq.key].length, 0);
     const cards = SQUAD_META.map(sq => {
       const names = groups[k][sq.key];
       return `<div class="tf-card">
         <h4>${sq.title} <span style="color:var(--dim);font-weight:400">(${names.length}/${sq.size})</span></h4>
         <div class="tf-obj">${sq.obj}</div>
         <ul>${names.length ? names.map(n => `<li>${escapeHtml(n)}</li>`).join("") : "<li><small>—</small></li>"}</ul>
+        <div class="tf-obj" style="margin-top:4px">Sub role: ${sq.subRole}</div>
       </div>`;
     }).join("");
-    return `<div class="tf-col"><h3>Team ${k} <span style="font-size:11px;color:var(--dim)">${total}/20 assigned</span></h3>${cards}</div>`;
+    const subHtml = subs[k].length
+      ? `<div class="subs-box"><h4>Subs for Team ${k}</h4><ul>${subs[k].map(s => `<li>${escapeHtml(s.name)} → covers Squad ${s.squad}</li>`).join("")}</ul></div>`
+      : `<div class="subs-box"><h4>Subs for Team ${k}</h4><ul><li><small>None assigned yet.</small></li></ul></div>`;
+    return `<div class="tf-col"><h3>Team ${k} <span style="font-size:11px;color:var(--dim)">${mainTotal} main</span></h3>${cards}${subHtml}</div>`;
   }).join("");
+}
+
+function draft() {
+  elixir = {};
+  const eligible = members.filter(m => avail[m.uid] !== "Out")
+    .sort((a, b) => info(b.uid).best - info(a.uid).best || (b.power || 0) - (a.power || 0));
+  const fixedA = eligible.filter(m => avail[m.uid] === "A");
+  const fixedB = eligible.filter(m => avail[m.uid] === "B");
+  const flexible = eligible.filter(m => avail[m.uid] !== "A" && avail[m.uid] !== "B");
+
+  const teamA = [...fixedA], teamB = [...fixedB];
+  for (const m of flexible) {
+    if (teamA.length < 20 && (teamA.length <= teamB.length || teamB.length >= 20)) teamA.push(m);
+    else if (teamB.length < 20) teamB.push(m);
+  }
+
+  const order = ["A","A","A","A","B","B","B","C","C","C","D","D","D","E","E","E","F","F","F","F"];
+  [["A", teamA], ["B", teamB]].forEach(([k, list]) => {
+    list.slice(0, 20).forEach((m, i) => {
+      elixir[m.uid] = { team: k, role: "Main", squad: order[i] || "F" };
+    });
+    list.slice(20).forEach(m => {
+      // Subs assigned to cover squad based on replacement priority
+      elixir[m.uid] = { team: k, role: "Sub", squad: "A" };
+    });
+  });
+
+  // Default subs: fill remaining eligible into Team A/B subs if needed
+  const remaining = eligible.filter(m => !elixir[m.uid]);
+  for (const m of remaining) {
+    const k = teamA.length <= teamB.length ? "A" : "B";
+    elixir[m.uid] = { team: k, role: "Sub", squad: "F" };
+  }
+
+  saveElixir();
+  renderElixir();
+  status("Drafted Main 20 + Subs for Team A (" + teamA.length + ") and Team B (" + teamB.length + ").");
 }
 
 function seedTaskForces(redraw = true) {
   for (const k of ["A","B"]) {
-    const list = members.filter(m => teams[m.uid]?.team === k)
+    const mains = members.filter(m => elixir[m.uid]?.team === k && elixir[m.uid]?.role === "Main")
       .sort((a, b) => info(b.uid).best - info(a.uid).best);
-    // Order: A(4 highest), B(3 next), C(3), D(3), E(3), F(4 flexible)
     const order = ["A","A","A","A","B","B","B","C","C","C","D","D","D","E","E","E","F","F","F","F"];
-    list.forEach((m, i) => {
-      teams[m.uid] = { team: k, squad: order[i] || "F" };
+    mains.forEach((m, i) => {
+      elixir[m.uid].squad = order[i] || "F";
+    });
+    const subs = members.filter(m => elixir[m.uid]?.team === k && elixir[m.uid]?.role === "Sub")
+      .sort((a, b) => info(b.uid).best - info(a.uid).best);
+    const subSquads = ["A","B","C","D","E","F"];
+    subs.forEach((m, i) => {
+      elixir[m.uid].squad = subSquads[i % subSquads.length];
     });
   }
-  saveTeams();
-  if (redraw) { elixir(); status("Seeded 6 squads (A–F) for both Team A and Team B."); }
-}
-
-function draft() {
-  teams = {};
-  const t = { A: { list: [], power: 0 }, B: { list: [], power: 0 } };
-  const order = members.filter(m => avail[m.uid] !== "Out").sort((a, b) =>
-    info(b.uid).best - info(a.uid).best || (b.power || 0) - (a.power || 0));
-  const fixed = order.filter(m => avail[m.uid] === "A" || avail[m.uid] === "B");
-  for (const m of [...fixed, ...order.filter(m => !fixed.includes(m))]) {
-    let k = avail[m.uid] === "A" || avail[m.uid] === "B" ? avail[m.uid] : null;
-    if (!k) {
-      const open = ["A","B"].filter(x => t[x].list.length < 20);
-      k = open.sort((x, y) => t[x].list.length >= 20 ? 1 : t[y].list.length >= 20 ? -1 : t[x].power - t[y].power)[0];
-    }
-    if (!k || t[k].list.length >= 20) continue;
-    t[k].list.push(m); t[k].power += info(m.uid).best;
-  }
-  for (const k of ["A","B"]) {
-    t[k].list.sort((a, b) => info(b.uid).best - info(a.uid).best);
-    const order = ["A","A","A","A","B","B","B","C","C","C","D","D","D","E","E","E","F","F","F","F"];
-    t[k].list.forEach((m, i) => { teams[m.uid] = { team: k, squad: order[i] || "F" }; });
-  }
-  saveTeams();
-  elixir();
-  status("Drafted A (" + t.A.list.length + "/20) and B (" + t.B.list.length + "/20) with 6 squads each.");
+  saveElixir();
+  if (redraw) { renderElixir(); status("Seeded 6 squads for Main and Subs on both teams."); }
 }
 
 function formatTeam(k) {
@@ -421,12 +459,16 @@ function formatTeam(k) {
   lines.push("Objective priority: 1 Observation (+10%) · 2 Workshop · 3 Portal · 4 Healing Tents · 5 War Relics · 6 Cursed Altar · 7 Castle");
   lines.push("");
   for (const sq of SQUAD_META) {
-    const names = members.filter(m => teams[m.uid]?.team === k && teams[m.uid]?.squad === sq.key).map(m => m.name);
-    lines.push(`${sq.title} (${names.length}/${sq.size})`);
+    const names = members.filter(m => elixir[m.uid]?.team === k && elixir[m.uid]?.role === "Main" && elixir[m.uid]?.squad === sq.key).map(m => m.name);
+    lines.push(`${sq.title} (${names.length}/${sq.size}) — Sub: ${sq.subRole}`);
     lines.push(sq.obj);
     lines.push(names.length ? names.join(", ") + "." : "—");
     lines.push("");
   }
+  const subs = members.filter(m => elixir[m.uid]?.team === k && elixir[m.uid]?.role === "Sub")
+    .map(m => `${m.name} → covers Squad ${elixir[m.uid]?.squad || "-"}`);
+  lines.push("Subs: " + (subs.length ? subs.join(" · ") : "None assigned."));
+  lines.push("");
   lines.push("Timeline (30m): -5 prep · 0–3 capture · 3–10 control · 10–13 main assault · 13–20 consolidation · 20–30 final push.");
   lines.push("Rules: Follow assigned role · Don't abandon buildings without instruction · Use Portal strategically · Heal at Tents · Watch alliance chat · Focus objectives.");
   return lines.join("\n").trim();
@@ -436,13 +478,13 @@ function copyTeam(k) {
   const text = formatTeam(k);
   $("tfOutput").textContent = text;
   navigator.clipboard.writeText(text);
-  status("Copied Team " + k + " 6-squad plan.");
+  status("Copied Team " + k + " plan with Main + Subs.");
 }
 function copyBoth() {
   const text = formatTeam("A") + "\n\n" + "=".repeat(40) + "\n\n" + formatTeam("B");
   $("tfOutput").textContent = text;
   navigator.clipboard.writeText(text);
-  status("Copied both Team A and Team B 6-squad plans.");
+  status("Copied both Team A and Team B plans with Main + Subs.");
 }
 
 async function history() {
