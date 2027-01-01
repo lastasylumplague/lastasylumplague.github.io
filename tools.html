@@ -181,6 +181,8 @@ const SQUAD_META = [
   { key: "F", title: "Squad F — Flexible Support", size: 4, obj: "Reinforce captures & defence · Gather resources · Fill gaps", subRole: "Any available flexible player" }
 ];
 
+const SUB_SQUAD_ORDER = ["A","B","C","D","E","F"];
+
 let members = [], elixir = {};
 const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
 let squads = store("squads") || {}, avail = store("avail") || {};
@@ -426,6 +428,15 @@ function renderTFSummary() {
   }).join("");
 }
 
+// Distribute subs across A-F by Might so they cover every squad rather than all A
+function assignSubSquads(list, startIndex = 0) {
+  list.sort((a, b) => info(b.uid).best - info(a.uid).best || (b.power || 0) - (a.power || 0));
+  list.forEach((m, i) => {
+    if (!elixir[m.uid]) elixir[m.uid] = {};
+    elixir[m.uid].squad = SUB_SQUAD_ORDER[(startIndex + i) % SUB_SQUAD_ORDER.length];
+  });
+}
+
 function draft() {
   elixir = {};
   const eligible = members.filter(m => avail[m.uid] !== "Out")
@@ -440,27 +451,32 @@ function draft() {
     else if (teamB.length < 20) teamB.push(m);
   }
 
-  const order = ["A","A","A","A","B","B","B","C","C","C","D","D","D","E","E","E","F","F","F","F"];
+  const mainOrder = ["A","A","A","A","B","B","B","C","C","C","D","D","D","E","E","E","F","F","F","F"];
   [["A", teamA], ["B", teamB]].forEach(([k, list]) => {
     list.slice(0, 20).forEach((m, i) => {
-      elixir[m.uid] = { team: k, role: "Main", squad: order[i] || "F" };
+      elixir[m.uid] = { team: k, role: "Main", squad: mainOrder[i] || "F" };
     });
-    list.slice(20).forEach(m => {
-      elixir[m.uid] = { team: k, role: "Sub", squad: "A" };
-    });
+    const subs = list.slice(20);
+    subs.forEach(m => { elixir[m.uid] = { team: k, role: "Sub" }; });
+    assignSubSquads(subs);
   });
 
+  // Remaining eligible not in top 20 of either team -> Subs, spread across squads per team
   const remaining = eligible.filter(m => !elixir[m.uid]);
+  const remA = [], remB = [];
   for (const m of remaining) {
     const k = teamA.length <= teamB.length ? "A" : "B";
-    elixir[m.uid] = { team: k, role: "Sub", squad: "F" };
+    if (k === "A") remA.push(m); else remB.push(m);
+    elixir[m.uid] = { team: k, role: "Sub" };
   }
+  assignSubSquads(remA, 0);
+  assignSubSquads(remB, 0);
 
   saveElixir();
   elixirCollapsed = true;
   store("elixirRosterCollapsed", true);
   renderElixir();
-  status("Drafted Main 20 + Subs for Team A (" + teamA.length + ") and Team B (" + teamB.length + ").");
+  status("Drafted Main 20 + Subs for Team A (" + teamA.length + ") and Team B (" + teamB.length + "), subs spread across A–F.");
 }
 
 function seedTaskForces(redraw = true) {
@@ -471,19 +487,15 @@ function seedTaskForces(redraw = true) {
     mains.forEach((m, i) => {
       elixir[m.uid].squad = order[i] || "F";
     });
-    const subs = members.filter(m => elixir[m.uid]?.team === k && elixir[m.uid]?.role === "Sub")
-      .sort((a, b) => info(b.uid).best - info(a.uid).best);
-    const subSquads = ["A","B","C","D","E","F"];
-    subs.forEach((m, i) => {
-      elixir[m.uid].squad = subSquads[i % subSquads.length];
-    });
+    const subs = members.filter(m => elixir[m.uid]?.team === k && elixir[m.uid]?.role === "Sub");
+    assignSubSquads(subs);
   }
   saveElixir();
   if (redraw) {
     elixirCollapsed = true;
     store("elixirRosterCollapsed", true);
     renderElixir();
-    status("Seeded 6 squads for Main and Subs on both teams.");
+    status("Seeded 6 squads for Main and spread Subs across A–F on both teams.");
   }
 }
 
