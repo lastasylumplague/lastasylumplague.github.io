@@ -33,6 +33,7 @@
   tbody tr:hover{background:#16292e}
   .bad{color:var(--warn)} .ok{color:var(--ok)} .warn{color:#eab308}
   small{color:var(--dim)}
+  .hidden{display:none !important}
   section{display:none;margin-top:12px}
   section.on{display:block}
   #status{display:inline-block;margin-left:6px}
@@ -69,6 +70,7 @@
   .col-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px}
   .col-bar h3{margin:0;font-size:14px;color:var(--dim)}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+  .badge{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--line);font-size:11px;color:var(--accent);margin-left:6px}
 </style>
 </head>
 <body>
@@ -130,7 +132,7 @@
 
   <div id="elixirRosterHost" class="card" style="margin-top:12px">
     <div class="col-bar" style="margin-top:0;margin-bottom:10px">
-      <h3 id="elixirRosterTitle">Elixir roster <span class="badge" id="elixirRosterCount" style="font-size:11px;color:var(--accent)"></span></h3>
+      <h3 id="elixirRosterTitle">Elixir roster <span class="badge" id="elixirRosterCount"></span></h3>
       <button id="elixirToggle" title="Show or hide the full roster table">Collapse</button>
     </div>
     <div id="elixirRosterBody">
@@ -428,7 +430,6 @@ function renderTFSummary() {
   }).join("");
 }
 
-// Distribute subs across A-F by Might so they cover every squad rather than all A
 function assignSubSquads(list, startIndex = 0) {
   list.sort((a, b) => info(b.uid).best - info(a.uid).best || (b.power || 0) - (a.power || 0));
   list.forEach((m, i) => {
@@ -461,7 +462,6 @@ function draft() {
     assignSubSquads(subs);
   });
 
-  // Remaining eligible not in top 20 of either team -> Subs, spread across squads per team
   const remaining = eligible.filter(m => !elixir[m.uid]);
   const remA = [], remB = [];
   for (const m of remaining) {
