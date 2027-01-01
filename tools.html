@@ -66,6 +66,9 @@
   .subs-box h4{margin:0 0 4px;font-size:12px;color:#eab308}
   .subs-box ul{margin:0;padding-left:18px}
   .tf-output{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;line-height:1.55}
+  .col-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px}
+  .col-bar h3{margin:0;font-size:14px;color:var(--dim)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
 </style>
 </head>
 <body>
@@ -122,9 +125,22 @@
     <button id="copyB">Copy Team B</button>
     <button id="copyBoth">Copy Both</button>
   </div>
-  <div class="scroll" id="elixirT" style="margin-top:10px"></div>
-  <div class="tf-sections" id="tfSummary"></div>
-  <h3 style="margin:14px 0 6px;font-size:14px;color:var(--dim)">Copy/Paste output</h3>
+
+  <div id="tfSummary" class="tf-sections"></div>
+
+  <div id="elixirRosterHost" class="card" style="margin-top:12px">
+    <div class="col-bar" style="margin-top:0;margin-bottom:10px">
+      <h3 id="elixirRosterTitle">Elixir roster <span class="badge" id="elixirRosterCount" style="font-size:11px;color:var(--accent)"></span></h3>
+      <button id="elixirToggle" title="Show or hide the full roster table">Collapse</button>
+    </div>
+    <div id="elixirRosterBody">
+      <div class="scroll" id="elixirT"></div>
+    </div>
+  </div>
+
+  <div class="col-bar">
+    <h3>Copy/Paste output</h3>
+  </div>
   <div class="tf-output" id="tfOutput">Draft teams, seed or adjust squads, then copy.</div>
 </section>
 
@@ -169,6 +185,7 @@ let members = [], elixir = {};
 const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || "null") : localStorage.setItem(k, JSON.stringify(v));
 let squads = store("squads") || {}, avail = store("avail") || {};
 elixir = store("elixirPlan") || {};
+let elixirCollapsed = store("elixirRosterCollapsed") === true;
 const mil = n => n == null ? "?" : (n / 1e6).toFixed(1) + "M";
 const status = t => $("status").textContent = t;
 const when = s => s ? new Date((s > 1e12 ? s : s * 1000)).toLocaleString("en-GB", {timeZone:"Europe/London", day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit"}) : "?";
@@ -337,10 +354,17 @@ function pick(options, value, onchange) {
 
 function saveElixir() { store("elixirPlan", elixir); }
 
+function updateElixirCollapsed() {
+  const body = $("elixirRosterBody");
+  const btn = $("elixirToggle");
+  if (!body || !btn) return;
+  body.classList.toggle("hidden", elixirCollapsed);
+  btn.textContent = elixirCollapsed ? "Show roster" : "Collapse";
+}
+
 function renderElixir() {
   const rows = [...members].sort((a, b) => info(b.uid).best - info(a.uid).best).map(m => {
     const e = elixir[m.uid] || {};
-    const statusVal = e.role || "-"; // "Main", "Sub", "-"
     return [
       m.name,
       info(m.uid).best ? num(info(m.uid).best) : "?",
@@ -349,7 +373,7 @@ function renderElixir() {
         elixir[m.uid] = { ...(elixir[m.uid] || {}), team: v };
         saveElixir(); renderTFSummary();
       }),
-      pick(["-","Main","Sub"], statusVal, v => {
+      pick(["-","Main","Sub"], e.role || "-", v => {
         elixir[m.uid] = { ...(elixir[m.uid] || {}), role: v };
         saveElixir(); renderTFSummary();
       }),
@@ -360,6 +384,11 @@ function renderElixir() {
     ];
   });
   table("elixirT", ["Name","Best squad","Can play","Team","Main/Sub","Squad / Replaces"], rows);
+
+  const mainCount = members.filter(m => ["A","B"].includes(elixir[m.uid]?.team) && elixir[m.uid]?.role === "Main").length;
+  const subCount = members.filter(m => ["A","B"].includes(elixir[m.uid]?.team) && elixir[m.uid]?.role === "Sub").length;
+  $("elixirRosterCount").textContent = `${mainCount} main · ${subCount} sub`;
+  updateElixirCollapsed();
   renderTFSummary();
 }
 
@@ -417,12 +446,10 @@ function draft() {
       elixir[m.uid] = { team: k, role: "Main", squad: order[i] || "F" };
     });
     list.slice(20).forEach(m => {
-      // Subs assigned to cover squad based on replacement priority
       elixir[m.uid] = { team: k, role: "Sub", squad: "A" };
     });
   });
 
-  // Default subs: fill remaining eligible into Team A/B subs if needed
   const remaining = eligible.filter(m => !elixir[m.uid]);
   for (const m of remaining) {
     const k = teamA.length <= teamB.length ? "A" : "B";
@@ -430,6 +457,8 @@ function draft() {
   }
 
   saveElixir();
+  elixirCollapsed = true;
+  store("elixirRosterCollapsed", true);
   renderElixir();
   status("Drafted Main 20 + Subs for Team A (" + teamA.length + ") and Team B (" + teamB.length + ").");
 }
@@ -450,7 +479,12 @@ function seedTaskForces(redraw = true) {
     });
   }
   saveElixir();
-  if (redraw) { renderElixir(); status("Seeded 6 squads for Main and Subs on both teams."); }
+  if (redraw) {
+    elixirCollapsed = true;
+    store("elixirRosterCollapsed", true);
+    renderElixir();
+    status("Seeded 6 squads for Main and Subs on both teams.");
+  }
 }
 
 function formatTeam(k) {
@@ -537,6 +571,11 @@ $("seedTF").onclick = () => seedTaskForces(true);
 $("copyA").onclick = () => copyTeam("A");
 $("copyB").onclick = () => copyTeam("B");
 $("copyBoth").onclick = copyBoth;
+$("elixirToggle").onclick = () => {
+  elixirCollapsed = !elixirCollapsed;
+  store("elixirRosterCollapsed", elixirCollapsed);
+  updateElixirCollapsed();
+};
 $("hist").onclick = history;
 $("from").valueAsDate = new Date(Date.now() - 2 * 864e5);
 $("to").valueAsDate = new Date();
